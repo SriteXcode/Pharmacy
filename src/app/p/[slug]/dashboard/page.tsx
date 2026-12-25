@@ -1,0 +1,57 @@
+import { notFound } from "next/navigation";
+import { canAccessPharmacy, getSession } from "@/lib/auth";
+import {
+  getPharmacyPreviewUrl,
+  getPharmacyPublicUrl,
+  resolvePharmacyBySlug,
+} from "@/lib/tenant";
+import {
+  loadPharmacyInventoryAndLogs,
+  serializePharmacy,
+} from "@/lib/serializers";
+import { PharmacyDashboard } from "@/components/PharmacyDashboard";
+import { LoginForm } from "@/components/LoginForm";
+
+export const dynamic = "force-dynamic";
+
+export default async function PreviewPharmacyDashboardPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const pharmacyDoc = await resolvePharmacyBySlug(slug);
+  if (!pharmacyDoc) {
+    notFound();
+  }
+
+  const pharmacy = serializePharmacy(pharmacyDoc);
+  const session = await getSession();
+
+  if (!canAccessPharmacy(session, pharmacy._id)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
+        <LoginForm
+          title={`${pharmacy.name} — Owner Login`}
+          subtitle={`Sign in to update weekly stock & print QR standee (${pharmacy.district}, UP)`}
+          pharmacyId={pharmacy._id}
+          redirectTo={`/p/${pharmacy.slug}/dashboard`}
+        />
+      </div>
+    );
+  }
+
+  const { medicines, logs } = await loadPharmacyInventoryAndLogs(pharmacy._id);
+
+  return (
+    <PharmacyDashboard
+      initialPharmacy={pharmacy}
+      initialMedicines={medicines}
+      initialLogs={logs}
+      officialUrl={getPharmacyPublicUrl(pharmacy)}
+      previewUrl={getPharmacyPreviewUrl(pharmacy.slug)}
+      publicHref={`/p/${pharmacy.slug}`}
+      isSuperAdmin={session?.role === "superadmin"}
+    />
+  );
+}
