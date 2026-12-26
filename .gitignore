@@ -34,6 +34,7 @@ yarn-error.log*
 .env*
 credential.txt
 AGENTS.md
+/src/scripts/
 
 # vercel
 .vercel
