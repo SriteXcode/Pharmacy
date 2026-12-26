@@ -1,20 +1,24 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import {
   getComplianceStatus,
   getPharmacyPublicUrl,
-  resolvePharmacyBySlug,
 } from "@/lib/tenant";
 import {
-  loadPublicPharmacyStockPage,
-  serializePharmacy,
-} from "@/lib/serializers";
+  getCachedPharmacyBySlug,
+  getCachedPublicStockPage,
+} from "@/lib/cached-data";
 import { getSession } from "@/lib/auth";
 import { normalizeDisplayImageUrl } from "@/lib/media-url";
 import { PublicPharmacySite } from "@/components/PublicPharmacySite";
-import type { LayoutVariantKey, ThemePalette, ThemePresetKey } from "@/lib/theme-presets";
-
-export const dynamic = "force-dynamic";
+import { PharmacyPublicLoadingSkeleton } from "@/components/PharmacySkeleton";
+import type {
+  LayoutVariantKey,
+  ThemePalette,
+  ThemePresetKey,
+} from "@/lib/theme-presets";
 
 export async function generateMetadata({
   params,
@@ -22,16 +26,16 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const pharmacyDoc = await resolvePharmacyBySlug(slug);
-  if (!pharmacyDoc) return {};
+  const pharmacy = await getCachedPharmacyBySlug(slug);
+  if (!pharmacy) return {};
 
-  const iconUrl = pharmacyDoc.logoUrl
-    ? normalizeDisplayImageUrl(pharmacyDoc.logoUrl)
+  const iconUrl = pharmacy.logoUrl
+    ? normalizeDisplayImageUrl(pharmacy.logoUrl)
     : "/icon.svg";
 
   return {
-    title: `${pharmacyDoc.name} | UP FSDA Public Portal`,
-    description: `Public UP FSDA Circular FSDA/OC/2026-27/3208 compliance portal for ${pharmacyDoc.name}, ${pharmacyDoc.district}, UP.`,
+    title: `${pharmacy.name} | UP FSDA Public Portal`,
+    description: `Public UP FSDA Circular FSDA/OC/2026-27/3208 compliance portal for ${pharmacy.name}, ${pharmacy.district}, UP.`,
     icons: {
       icon: iconUrl,
       shortcut: iconUrl,
@@ -40,7 +44,7 @@ export async function generateMetadata({
   };
 }
 
-export default async function PreviewPharmacyPublicPage({
+async function PreviewPharmacyContent({
   params,
   searchParams,
 }: {
@@ -51,13 +55,14 @@ export default async function PreviewPharmacyPublicPage({
     previewPalette?: string;
   }>;
 }) {
+  await connection();
   const { slug } = await params;
-  const pharmacyDoc = await resolvePharmacyBySlug(slug);
-  if (!pharmacyDoc) {
+  const cachedPharmacy = await getCachedPharmacyBySlug(slug);
+  if (!cachedPharmacy) {
     notFound();
   }
 
-  let pharmacy = serializePharmacy(pharmacyDoc);
+  let pharmacy = cachedPharmacy;
   const sp = await searchParams;
   if (sp.previewTheme || sp.previewLayout || sp.previewPalette) {
     const session = await getSession();
@@ -75,7 +80,8 @@ export default async function PreviewPharmacyPublicPage({
         "clinical-table",
         "compact-mobile",
       ]);
-      let parsedPalette: ThemePalette | null | undefined = pharmacy.customPalette;
+      let parsedPalette: ThemePalette | null | undefined =
+        pharmacy.customPalette;
       if (sp.previewPalette) {
         try {
           parsedPalette = JSON.parse(sp.previewPalette) as ThemePalette;
@@ -97,7 +103,7 @@ export default async function PreviewPharmacyPublicPage({
   }
 
   const { medicines, totalMedicines, categories } =
-    await loadPublicPharmacyStockPage(pharmacy._id, 8);
+    await getCachedPublicStockPage(pharmacy._id, 8);
 
   return (
     <PublicPharmacySite
@@ -110,5 +116,23 @@ export default async function PreviewPharmacyPublicPage({
       dashboardHref={`/p/${pharmacy.slug}/dashboard`}
       complianceState={getComplianceStatus(pharmacy.lastStockUpdatedAt).state}
     />
+  );
+}
+
+export default function PreviewPharmacyPublicPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{
+    previewTheme?: string;
+    previewLayout?: string;
+    previewPalette?: string;
+  }>;
+}) {
+  return (
+    <Suspense fallback={<PharmacyPublicLoadingSkeleton />}>
+      <PreviewPharmacyContent params={params} searchParams={searchParams} />
+    </Suspense>
   );
 }

@@ -4,11 +4,26 @@ import {
   createSignedUploadParams,
   isCloudinaryConfigured,
 } from "@/lib/cloudinary";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rl = await checkRateLimit({
+    namespace: "cloudinary_sign",
+    identifier: `${session.userId}:${getClientIp(request)}`,
+    limit: 25,
+    windowSeconds: 300,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl, "Upload limit reached. Please wait a few minutes.");
   }
 
   if (!isCloudinaryConfigured()) {

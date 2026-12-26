@@ -1,10 +1,6 @@
 import type { Metadata } from "next";
-import { connectDB } from "@/lib/db";
-import { Pharmacy } from "@/models/Pharmacy";
-import { ensureDefaultPlans } from "@/models/PlanConfig";
+import { getCachedHomeDemoSlugs, getCachedPlans } from "@/lib/cached-data";
 import { PlatformLandingPage } from "@/components/PlatformLandingPage";
-
-export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "DigitalPharmacy | UP FSDA Circular 3208 Pharmacy Websites & QR Portals",
@@ -18,29 +14,10 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  const plans = await ensureDefaultPlans();
-
-  let retailDemoSlug = "sharma-medical";
-  let hospitalDemoSlug = "arogya-hospital";
-
-  try {
-    await connectDB();
-    const [retailDoc, hospitalDoc] = await Promise.all([
-      Pharmacy.findOne({ isActive: true, storeType: "retail" })
-        .sort({ createdAt: 1 })
-        .select("slug")
-        .lean(),
-      Pharmacy.findOne({ isActive: true, storeType: "hospital" })
-        .sort({ createdAt: 1 })
-        .select("slug")
-        .lean(),
-    ]);
-
-    if (retailDoc?.slug) retailDemoSlug = retailDoc.slug;
-    if (hospitalDoc?.slug) hospitalDemoSlug = hospitalDoc.slug;
-  } catch {
-    // Keep default demo slugs if DB is not seeded yet
-  }
+  const [plans, { retailDemoSlug, hospitalDemoSlug }] = await Promise.all([
+    getCachedPlans(),
+    getCachedHomeDemoSlugs(),
+  ]);
 
   return (
     <PlatformLandingPage

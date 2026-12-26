@@ -5,6 +5,11 @@ import {
   OnboardingLead,
   type OnboardingLeadDocument,
 } from "@/models/OnboardingLead";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
 import type { OnboardingLeadDTO } from "@/types/pharmacy";
 
 function serializeLead(doc: OnboardingLeadDocument): OnboardingLeadDTO {
@@ -54,6 +59,19 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const rl = await checkRateLimit({
+      namespace: "leads_submit",
+      identifier: getClientIp(request),
+      limit: 5,
+      windowSeconds: 900,
+    });
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(
+        rl,
+        "Too many preview requests submitted. Please wait 15 minutes or message us on WhatsApp."
+      );
+    }
+
     const body = await request.json();
     const storeName = String(body.storeName || "").trim();
     const district = String(body.district || "").trim();

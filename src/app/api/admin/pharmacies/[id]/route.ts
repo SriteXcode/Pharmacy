@@ -8,6 +8,7 @@ import { PushSubscription } from "@/models/PushSubscription";
 import { StockUpdateLog } from "@/models/StockUpdateLog";
 import { recordActivity } from "@/lib/activity";
 import { serializePharmacy } from "@/lib/serializers";
+import { invalidatePharmacyCache } from "@/lib/cached-data";
 
 export async function PATCH(
   request: Request,
@@ -222,6 +223,12 @@ export async function PATCH(
     });
   }
 
+  await invalidatePharmacyCache({
+    pharmacyId: id,
+    slug: updated.slug,
+    customDomain: updated.customDomain || prev.customDomain,
+  });
+
   return NextResponse.json({
     pharmacy: serializePharmacy(updated),
   });
@@ -238,6 +245,7 @@ export async function DELETE(
 
   const { id } = await context.params;
   await connectDB();
+  const prev = await Pharmacy.findById(id).lean();
 
   await Promise.all([
     Pharmacy.deleteOne({ _id: id }),
@@ -246,6 +254,12 @@ export async function DELETE(
     PushSubscription.deleteMany({ pharmacyId: id }),
     StockUpdateLog.deleteMany({ pharmacyId: id }),
   ]);
+
+  await invalidatePharmacyCache({
+    pharmacyId: id,
+    slug: prev?.slug,
+    customDomain: prev?.customDomain,
+  });
 
   return NextResponse.json({ ok: true });
 }

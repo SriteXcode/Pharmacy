@@ -7,6 +7,7 @@ import { Medicine } from "@/models/Medicine";
 import { OnboardingLead } from "@/models/OnboardingLead";
 import { getComplianceStatus, getPharmacyPublicUrl } from "@/lib/tenant";
 import { serializePharmacy } from "@/lib/serializers";
+import { invalidatePharmacyCache } from "@/lib/cached-data";
 import type { PlanStatusKey, PlanTierKey } from "@/lib/plans";
 
 export async function GET() {
@@ -252,6 +253,12 @@ export async function POST(request: Request) {
       isActive: true,
       createdBy: session.email,
       pharmacyId: pharmacy._id,
+    });
+
+    await invalidatePharmacyCache({
+      pharmacyId: pharmacy._id.toString(),
+      slug: pharmacy.slug,
+      customDomain: pharmacy.customDomain,
     });
 
     return NextResponse.json(

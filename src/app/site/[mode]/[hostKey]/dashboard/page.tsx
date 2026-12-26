@@ -1,5 +1,10 @@
-import { notFound } from "next/navigation";
-import { canAccessPharmacy, getSession } from "@/lib/auth";
+import { Suspense } from "react";
+import { notFound, redirect } from "next/navigation";
+import {
+  canAccessPharmacy,
+  getSession,
+  hasValidRefreshCookie,
+} from "@/lib/auth";
 import {
   getPharmacyPreviewUrl,
   getPharmacyPublicUrl,
@@ -11,11 +16,10 @@ import {
 } from "@/lib/serializers";
 import { resolvePharmacyPlanConfig } from "@/lib/plan-guard";
 import { PharmacyDashboard } from "@/components/PharmacyDashboard";
+import { PharmacyDashboardLoadingSkeleton } from "@/components/PharmacySkeleton";
 import { LoginForm } from "@/components/LoginForm";
 
-export const dynamic = "force-dynamic";
-
-export default async function TenantDashboardPage({
+async function TenantDashboardContent({
   params,
 }: {
   params: Promise<{ mode: string; hostKey: string }>;
@@ -32,6 +36,10 @@ export default async function TenantDashboardPage({
 
   const pharmacy = serializePharmacy(pharmacyDoc);
   const session = await getSession();
+
+  if (!session && (await hasValidRefreshCookie())) {
+    redirect("/api/auth/refresh?next=/dashboard");
+  }
 
   if (!canAccessPharmacy(session, pharmacy._id)) {
     return (
@@ -70,5 +78,17 @@ export default async function TenantDashboardPage({
       currentUserRole={session?.role || "owner"}
       currentAccessLevel={session?.accessLevel || "admin"}
     />
+  );
+}
+
+export default function TenantDashboardPage({
+  params,
+}: {
+  params: Promise<{ mode: string; hostKey: string }>;
+}) {
+  return (
+    <Suspense fallback={<PharmacyDashboardLoadingSkeleton />}>
+      <TenantDashboardContent params={params} />
+    </Suspense>
   );
 }

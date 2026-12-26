@@ -1,5 +1,10 @@
-import { notFound } from "next/navigation";
-import { canAccessPharmacy, getSession } from "@/lib/auth";
+import { Suspense } from "react";
+import { notFound, redirect } from "next/navigation";
+import {
+  canAccessPharmacy,
+  getSession,
+  hasValidRefreshCookie,
+} from "@/lib/auth";
 import {
   getPharmacyPreviewUrl,
   getPharmacyPublicUrl,
@@ -11,11 +16,10 @@ import {
 } from "@/lib/serializers";
 import { resolvePharmacyPlanConfig } from "@/lib/plan-guard";
 import { PharmacyDashboard } from "@/components/PharmacyDashboard";
+import { PharmacyDashboardLoadingSkeleton } from "@/components/PharmacySkeleton";
 import { LoginForm } from "@/components/LoginForm";
 
-export const dynamic = "force-dynamic";
-
-export default async function PreviewPharmacyDashboardPage({
+async function PreviewDashboardContent({
   params,
 }: {
   params: Promise<{ slug: string }>;
@@ -28,6 +32,10 @@ export default async function PreviewPharmacyDashboardPage({
 
   const pharmacy = serializePharmacy(pharmacyDoc);
   const session = await getSession();
+
+  if (!session && (await hasValidRefreshCookie())) {
+    redirect(`/api/auth/refresh?next=/p/${pharmacy.slug}/dashboard`);
+  }
 
   if (!canAccessPharmacy(session, pharmacy._id)) {
     return (
@@ -66,5 +74,17 @@ export default async function PreviewPharmacyDashboardPage({
       currentUserRole={session?.role || "owner"}
       currentAccessLevel={session?.accessLevel || "admin"}
     />
+  );
+}
+
+export default function PreviewPharmacyDashboardPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  return (
+    <Suspense fallback={<PharmacyDashboardLoadingSkeleton />}>
+      <PreviewDashboardContent params={params} />
+    </Suspense>
   );
 }

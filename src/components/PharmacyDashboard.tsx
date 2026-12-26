@@ -62,6 +62,7 @@ import {
   type PlanDTO,
 } from "@/lib/plans";
 import { CloudinaryUploadButton } from "@/components/CloudinaryUploadButton";
+import { useVirtualWindow } from "@/components/VirtualScroll";
 
 const QrStandeeGenerator = dynamic(
   () =>
@@ -312,6 +313,13 @@ export function PharmacyDashboard({
     </div>
   );
   const [medicines, setMedicines] = useState<MedicineDTO[]>(initialMedicines);
+  const inventoryVirtual = useVirtualWindow({
+    count: medicines.length,
+    itemHeight: 54,
+    containerHeight: 540,
+    overscan: 6,
+    threshold: 25,
+  });
   const [logs] = useState<StockLogDTO[]>(initialLogs);
   const [activities, setActivities] =
     useState<ActivityLogDTO[]>(initialActivities);
@@ -1517,10 +1525,26 @@ export function PharmacyDashboard({
               </div>
             </form>
 
-            {/* Current Inventory Table */}
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            {/* Current Inventory Table (Virtualized for large inventories) */}
+            <div
+              onScroll={inventoryVirtual.onScroll}
+              className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${
+                inventoryVirtual.isVirtualized
+                  ? "max-h-[540px] overflow-auto"
+                  : "overflow-x-auto"
+              }`}
+            >
+              {inventoryVirtual.isVirtualized && (
+                <div className="mb-2 flex items-center justify-between text-[11px] font-semibold text-teal-800">
+                  <span>
+                    Virtual Scroll Active • {medicines.length} medicines loaded
+                    (rendering rows {inventoryVirtual.startIndex + 1}–
+                    {inventoryVirtual.endIndex})
+                  </span>
+                </div>
+              )}
               <table className="w-full border-collapse text-left text-sm">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-white">
                   <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
                     <th className="py-2.5 pr-3">Brand</th>
                     <th className="py-2.5 pr-3">Category</th>
@@ -1544,7 +1568,20 @@ export function PharmacyDashboard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {medicines.map((m) => (
+                  {inventoryVirtual.topSpacer > 0 && (
+                    <tr aria-hidden="true">
+                      <td
+                        colSpan={
+                          (isHospital ? 9 : 7) +
+                          (pharmacy.medicineFields || []).length
+                        }
+                        style={{ height: `${inventoryVirtual.topSpacer}px`, padding: 0 }}
+                      />
+                    </tr>
+                  )}
+                  {medicines
+                    .slice(inventoryVirtual.startIndex, inventoryVirtual.endIndex)
+                    .map((m) => (
                     <tr key={m._id}>
                       <td className="py-2.5 pr-3 font-semibold text-slate-900">
                         {m.brandName}
@@ -1628,6 +1665,20 @@ export function PharmacyDashboard({
                       </td>
                     </tr>
                   ))}
+                  {inventoryVirtual.bottomSpacer > 0 && (
+                    <tr aria-hidden="true">
+                      <td
+                        colSpan={
+                          (isHospital ? 9 : 7) +
+                          (pharmacy.medicineFields || []).length
+                        }
+                        style={{
+                          height: `${inventoryVirtual.bottomSpacer}px`,
+                          padding: 0,
+                        }}
+                      />
+                    </tr>
+                  )}
                   {medicines.length === 0 && (
                     <tr>
                       <td

@@ -35,6 +35,7 @@ import {
   type LayoutVariantKey,
 } from "@/lib/theme-presets";
 import { ScrollReveal } from "@/components/ScrollReveal";
+import { useVirtualWindow } from "@/components/VirtualScroll";
 
 const QrStandeeGenerator = dynamic(
   () =>
@@ -265,6 +266,7 @@ export function PublicPharmacySite({
   const [remoteSuggestions, setRemoteSuggestions] = useState<MedicineDTO[]>([]);
 
   const isShowcase = pharmacy._id === "showcase";
+  const [activePageSize, setActivePageSize] = useState<number>(pageSize);
   const [page, setPage] = useState(1);
   const [remoteMedicines, setRemoteMedicines] =
     useState<MedicineDTO[]>(initialMedicines);
@@ -319,7 +321,8 @@ export function PublicPharmacySite({
   const fetchPagedMedicines = async (
     nextPage: number,
     nextQuery: string,
-    nextCategory: string
+    nextCategory: string,
+    nextLimit = activePageSize
   ) => {
     if (isShowcase) return;
     abortRef.current?.abort();
@@ -330,7 +333,7 @@ export function PublicPharmacySite({
     try {
       const params = new URLSearchParams({
         page: String(nextPage),
-        limit: String(pageSize),
+        limit: String(nextLimit),
       });
       if (nextQuery.trim()) params.set("q", nextQuery.trim());
       if (nextCategory !== "ALL") params.set("category", nextCategory);
@@ -414,14 +417,22 @@ export function PublicPharmacySite({
   }, [isShowcase, initialMedicines, query, selectedCategory]);
 
   const totalItems = isShowcase ? showcaseFiltered.length : remoteTotal;
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const totalPages = Math.max(1, Math.ceil(totalItems / activePageSize));
   const safePage = Math.min(page, totalPages);
 
   const displayedMedicines = useMemo(() => {
     if (!isShowcase) return remoteMedicines;
-    const start = (safePage - 1) * pageSize;
-    return showcaseFiltered.slice(start, start + pageSize);
-  }, [isShowcase, remoteMedicines, showcaseFiltered, safePage, pageSize]);
+    const start = (safePage - 1) * activePageSize;
+    return showcaseFiltered.slice(start, start + activePageSize);
+  }, [isShowcase, remoteMedicines, showcaseFiltered, safePage, activePageSize]);
+
+  const publicTableVirtual = useVirtualWindow({
+    count: displayedMedicines.length,
+    itemHeight: 52,
+    containerHeight: 520,
+    overscan: 6,
+    threshold: 16,
+  });
 
   const handleQueryChange = (val: string) => {
     setQuery(val);
@@ -445,8 +456,19 @@ export function PublicPharmacySite({
     document.getElementById("stock")?.scrollIntoView({ behavior: "smooth" });
   };
 
-  const startItem = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;
-  const endItem = Math.min(safePage * pageSize, totalItems);
+  const handlePageSizeToggle = (nextSize: number) => {
+    setActivePageSize(nextSize);
+    setPage(1);
+    if (nextSize >= 100) {
+      setViewMode("table");
+    }
+    if (!isShowcase) {
+      void fetchPagedMedicines(1, query, selectedCategory, nextSize);
+    }
+  };
+
+  const startItem = totalItems === 0 ? 0 : (safePage - 1) * activePageSize + 1;
+  const endItem = Math.min(safePage * activePageSize, totalItems);
 
   const activePharmacist =
     pharmacy.pharmacists[pharmacistIdx] || pharmacy.pharmacists[0] || null;
@@ -1115,6 +1137,21 @@ export function PublicPharmacySite({
                   {t.complianceTable}
                 </button>
               </div>
+              {totalItems > pageSize && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handlePageSizeToggle(
+                      activePageSize === pageSize ? 200 : pageSize
+                    )
+                  }
+                  className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  {activePageSize === pageSize
+                    ? "Virtual Table (200)"
+                    : `Paginate (${pageSize})`}
+                </button>
+              )}
             </div>
           </div>
 
@@ -1302,10 +1339,17 @@ export function PublicPharmacySite({
               ))}
             </div>
           ) : (
-            /* COMPLIANCE TABLE VIEW */
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+            /* COMPLIANCE TABLE VIEW (Supports Virtual Scrolling for large pages) */
+            <div
+              onScroll={publicTableVirtual.onScroll}
+              className={`rounded-2xl border border-slate-200 bg-white ${
+                publicTableVirtual.isVirtualized
+                  ? "max-h-[520px] overflow-auto"
+                  : "overflow-x-auto"
+              }`}
+            >
               <table className="w-full border-collapse text-left text-sm">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-[#F8FAFC]">
                   <tr className="border-b border-slate-200 bg-[#F8FAFC] text-[11px] font-bold uppercase tracking-wide text-slate-500">
                     <th className="px-4 py-3">Brand Name</th>
                     <th className="px-4 py-3">Generic Salt</th>
@@ -1327,7 +1371,25 @@ export function PublicPharmacySite({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {displayedMedicines.map((med) => (
+                  {publicTableVirtual.topSpacer > 0 && (
+                    <tr aria-hidden="true">
+                      <td
+                        colSpan={
+                          (isHospital ? 8 : 6) + publicCustomFields.length
+                        }
+                        style={{
+                          height: `${publicTableVirtual.topSpacer}px`,
+                          padding: 0,
+                        }}
+                      />
+                    </tr>
+                  )}
+                  {displayedMedicines
+                    .slice(
+                      publicTableVirtual.startIndex,
+                      publicTableVirtual.endIndex
+                    )
+                    .map((med) => (
                     <tr
                       key={med._id}
                       onClick={() => setSelectedMedicine(med)}
@@ -1368,6 +1430,19 @@ export function PublicPharmacySite({
                       </td>
                     </tr>
                   ))}
+                  {publicTableVirtual.bottomSpacer > 0 && (
+                    <tr aria-hidden="true">
+                      <td
+                        colSpan={
+                          (isHospital ? 8 : 6) + publicCustomFields.length
+                        }
+                        style={{
+                          height: `${publicTableVirtual.bottomSpacer}px`,
+                          padding: 0,
+                        }}
+                      />
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

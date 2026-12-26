@@ -8,6 +8,7 @@ import { getComplianceStatus } from "@/lib/tenant";
 import { recordActivity } from "@/lib/activity";
 import { serializeActivityLog } from "@/lib/serializers";
 import { assertPharmacyFeature } from "@/lib/plan-guard";
+import { invalidatePharmacyCache } from "@/lib/cached-data";
 
 export async function GET(
   _request: Request,
@@ -275,6 +276,12 @@ export async function PATCH(
       details: { fields: changedProfileFields },
     });
   }
+
+  await invalidatePharmacyCache({
+    pharmacyId: id,
+    slug: updated.slug,
+    customDomain: updated.customDomain,
+  });
 
   return NextResponse.json({
     pharmacy: {

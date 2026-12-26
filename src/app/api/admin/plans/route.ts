@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { ensureDefaultPlans, PlanConfig, serializePlan } from "@/models/PlanConfig";
+import { invalidatePlansCache } from "@/lib/cached-data";
 import type { PlanTierKey } from "@/lib/plans";
 
 const VALID_TIERS = new Set<PlanTierKey>([
@@ -84,6 +85,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Plan not found." }, { status: 404 });
     }
 
+    await invalidatePlansCache();
     const plans = await ensureDefaultPlans();
     return NextResponse.json({
       plan: serializePlan(updated.toObject()),

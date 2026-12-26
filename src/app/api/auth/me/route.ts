@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import {
+  ACCESS_TOKEN_TTL_SEC,
   getSession,
   hashPassword,
   SESSION_COOKIE_NAME,
@@ -81,7 +82,7 @@ export async function PATCH(request: Request) {
       sameSite: "lax",
       secure: isHttps,
       path: "/",
-      maxAge: 60 * 60 * 24 * 7,
+      maxAge: ACCESS_TOKEN_TTL_SEC,
     });
 
     return response;

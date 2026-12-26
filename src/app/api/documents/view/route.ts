@@ -1,7 +1,22 @@
 import { NextResponse } from "next/server";
 import { getSignedCloudinaryPdfDownloadUrl } from "@/lib/cloudinary";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
 
 export async function GET(request: Request) {
+  const rl = await checkRateLimit({
+    namespace: "doc_view",
+    identifier: getClientIp(request),
+    limit: 60,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl);
+  }
+
   const { searchParams } = new URL(request.url);
   const rawUrl = searchParams.get("url") || "";
   const download = searchParams.get("download") === "1";

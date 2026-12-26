@@ -1,5 +1,6 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { getSession, hasValidRefreshCookie } from "@/lib/auth";
 import { connectDB } from "@/lib/db";
 import { Pharmacy, type PharmacyDocument } from "@/models/Pharmacy";
 import {
@@ -19,11 +20,15 @@ import {
   type AdminPharmacyRow,
 } from "@/components/SuperAdminConsole";
 
-export const dynamic = "force-dynamic";
-
-export default async function AdminPage() {
+async function AdminContent() {
   const session = await getSession();
-  if (!session || session.role !== "superadmin") {
+  if (!session) {
+    if (await hasValidRefreshCookie()) {
+      redirect("/api/auth/refresh?next=/admin");
+    }
+    redirect("/login");
+  }
+  if (session.role !== "superadmin") {
     redirect("/login");
   }
 
@@ -106,5 +111,19 @@ export default async function AdminPage() {
       initialPlans={plans}
       initialLeads={serializedLeads}
     />
+  );
+}
+
+export default function AdminPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-slate-50 text-xs font-semibold text-slate-500">
+          Loading Super-Admin Console...
+        </div>
+      }
+    >
+      <AdminContent />
+    </Suspense>
   );
 }

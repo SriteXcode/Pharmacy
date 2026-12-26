@@ -5,6 +5,7 @@ import { Medicine } from "@/models/Medicine";
 import { Pharmacy } from "@/models/Pharmacy";
 import { StockUpdateLog } from "@/models/StockUpdateLog";
 import { recordActivity } from "@/lib/activity";
+import { invalidatePharmacyCache } from "@/lib/cached-data";
 
 export async function PATCH(
   request: Request,
@@ -82,6 +83,8 @@ export async function PATCH(
     details: { brandName: updated.brandName, update },
   });
 
+  await invalidatePharmacyCache({ pharmacyId: id });
+
   return NextResponse.json({
     medicine: {
       ...updated,
@@ -128,6 +131,8 @@ export async function DELETE(
     summary: `Removed medicine "${deletedName}" from stock`,
     details: { brandName: deletedName, remainingCount: count },
   });
+
+  await invalidatePharmacyCache({ pharmacyId: id });
 
   return NextResponse.json({ ok: true, lastStockUpdatedAt: now.toISOString() });
 }

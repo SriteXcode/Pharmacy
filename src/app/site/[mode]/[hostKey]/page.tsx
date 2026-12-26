@@ -1,18 +1,18 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import {
   getComplianceStatus,
   getPharmacyPublicUrl,
-  resolvePharmacyByHost,
 } from "@/lib/tenant";
 import {
-  loadPublicPharmacyStockPage,
-  serializePharmacy,
-} from "@/lib/serializers";
+  getCachedPharmacyByHost,
+  getCachedPublicStockPage,
+} from "@/lib/cached-data";
 import { normalizeDisplayImageUrl } from "@/lib/media-url";
 import { PublicPharmacySite } from "@/components/PublicPharmacySite";
-
-export const dynamic = "force-dynamic";
+import { PharmacyPublicLoadingSkeleton } from "@/components/PharmacySkeleton";
 
 export async function generateMetadata({
   params,
@@ -22,16 +22,16 @@ export async function generateMetadata({
   const { mode, hostKey } = await params;
   if (mode !== "sub" && mode !== "domain") return {};
 
-  const pharmacyDoc = await resolvePharmacyByHost(mode, hostKey);
-  if (!pharmacyDoc) return {};
+  const pharmacy = await getCachedPharmacyByHost(mode, hostKey);
+  if (!pharmacy) return {};
 
-  const iconUrl = pharmacyDoc.logoUrl
-    ? normalizeDisplayImageUrl(pharmacyDoc.logoUrl)
+  const iconUrl = pharmacy.logoUrl
+    ? normalizeDisplayImageUrl(pharmacy.logoUrl)
     : "/icon.svg";
 
   return {
-    title: `${pharmacyDoc.name} | UP FSDA Public Portal`,
-    description: `Public UP FSDA Circular FSDA/OC/2026-27/3208 compliance portal for ${pharmacyDoc.name}, ${pharmacyDoc.district}, UP.`,
+    title: `${pharmacy.name} | UP FSDA Public Portal`,
+    description: `Public UP FSDA Circular FSDA/OC/2026-27/3208 compliance portal for ${pharmacy.name}, ${pharmacy.district}, UP.`,
     icons: {
       icon: iconUrl,
       shortcut: iconUrl,
@@ -40,24 +40,24 @@ export async function generateMetadata({
   };
 }
 
-export default async function TenantPublicPage({
+async function TenantPublicContent({
   params,
 }: {
   params: Promise<{ mode: string; hostKey: string }>;
 }) {
+  await connection();
   const { mode, hostKey } = await params;
   if (mode !== "sub" && mode !== "domain") {
     notFound();
   }
 
-  const pharmacyDoc = await resolvePharmacyByHost(mode, hostKey);
-  if (!pharmacyDoc) {
+  const pharmacy = await getCachedPharmacyByHost(mode, hostKey);
+  if (!pharmacy) {
     notFound();
   }
 
-  const pharmacy = serializePharmacy(pharmacyDoc);
   const { medicines, totalMedicines, categories } =
-    await loadPublicPharmacyStockPage(pharmacy._id, 8);
+    await getCachedPublicStockPage(pharmacy._id, 8);
 
   return (
     <PublicPharmacySite
@@ -70,5 +70,17 @@ export default async function TenantPublicPage({
       dashboardHref="/dashboard"
       complianceState={getComplianceStatus(pharmacy.lastStockUpdatedAt).state}
     />
+  );
+}
+
+export default function TenantPublicPage({
+  params,
+}: {
+  params: Promise<{ mode: string; hostKey: string }>;
+}) {
+  return (
+    <Suspense fallback={<PharmacyPublicLoadingSkeleton />}>
+      <TenantPublicContent params={params} />
+    </Suspense>
   );
 }

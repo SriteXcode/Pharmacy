@@ -1,11 +1,14 @@
+import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
-import { canAccessPharmacy, getSession } from "@/lib/auth";
+import {
+  canAccessPharmacy,
+  getSession,
+  hasValidRefreshCookie,
+} from "@/lib/auth";
 import { resolvePharmacyByHost } from "@/lib/tenant";
 import { LoginForm } from "@/components/LoginForm";
 
-export const dynamic = "force-dynamic";
-
-export default async function TenantLoginPage({
+async function TenantLoginContent({
   params,
 }: {
   params: Promise<{ mode: string; hostKey: string }>;
@@ -21,6 +24,9 @@ export default async function TenantLoginPage({
   }
 
   const session = await getSession();
+  if (!session && (await hasValidRefreshCookie())) {
+    redirect("/api/auth/refresh?next=/dashboard");
+  }
   if (canAccessPharmacy(session, pharmacyDoc._id.toString())) {
     redirect("/dashboard");
   }
@@ -34,5 +40,23 @@ export default async function TenantLoginPage({
         redirectTo="/dashboard"
       />
     </div>
+  );
+}
+
+export default function TenantLoginPage({
+  params,
+}: {
+  params: Promise<{ mode: string; hostKey: string }>;
+}) {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-slate-50 text-xs font-semibold text-slate-500">
+          Loading store login...
+        </div>
+      }
+    >
+      <TenantLoginContent params={params} />
+    </Suspense>
   );
 }

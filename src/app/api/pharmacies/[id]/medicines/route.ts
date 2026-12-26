@@ -5,6 +5,12 @@ import { Medicine } from "@/models/Medicine";
 import { Pharmacy } from "@/models/Pharmacy";
 import { StockUpdateLog } from "@/models/StockUpdateLog";
 import { recordActivity } from "@/lib/activity";
+import { invalidatePharmacyCache } from "@/lib/cached-data";
+import {
+  checkRateLimit,
+  getClientIp,
+  rateLimitExceededResponse,
+} from "@/lib/rate-limit";
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -40,6 +46,16 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const rl = await checkRateLimit({
+    namespace: "public_medicines_get",
+    identifier: getClientIp(request),
+    limit: 120,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl);
+  }
+
   const { id } = await context.params;
   const url = new URL(request.url);
   const q = url.searchParams.get("q")?.trim() || "";
@@ -165,6 +181,12 @@ export async function POST(
       details: { itemCount: docs.length, mode },
     });
 
+    await invalidatePharmacyCache({
+      pharmacyId: id,
+      slug: pharmacy.slug,
+      customDomain: pharmacy.customDomain,
+    });
+
     return NextResponse.json({
       ok: true,
       insertedCount: docs.length,
@@ -222,6 +244,12 @@ export async function POST(
       stockStatus: created.stockStatus,
       mrp: created.mrp ?? null,
     },
+  });
+
+  await invalidatePharmacyCache({
+    pharmacyId: id,
+    slug: pharmacy.slug,
+    customDomain: pharmacy.customDomain,
   });
 
   return NextResponse.json(

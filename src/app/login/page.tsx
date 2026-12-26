@@ -1,11 +1,13 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { getSession, hasValidRefreshCookie } from "@/lib/auth";
 import { LoginForm } from "@/components/LoginForm";
 
-export const dynamic = "force-dynamic";
-
-export default async function LoginPage() {
+async function LoginContent() {
   const session = await getSession();
+  if (!session && (await hasValidRefreshCookie())) {
+    redirect("/api/auth/refresh?next=/dashboard");
+  }
   if (session?.role === "superadmin") {
     redirect("/admin");
   }
@@ -17,5 +19,19 @@ export default async function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
       <LoginForm />
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-slate-50 text-xs font-semibold text-slate-500">
+          Loading login...
+        </div>
+      }
+    >
+      <LoginContent />
+    </Suspense>
   );
 }
