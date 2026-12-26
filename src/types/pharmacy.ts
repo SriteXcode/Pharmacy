@@ -103,3 +103,37 @@ export interface StockLogDTO {
   notes: string;
   createdAt: string;
 }
+
+export type ActivityCategory =
+  | "stock"
+  | "profile"
+  | "licence"
+  | "pharmacist"
+  | "document"
+  | "fields"
+  | "reminders"
+  | "users"
+  | "admin";
+
+export interface StoreUserDTO {
+  _id: string;
+  name: string;
+  email: string;
+  role: "owner" | "staff";
+  accessLevel: "admin" | "stock_only";
+  isActive: boolean;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ActivityLogDTO {
+  _id: string;
+  pharmacyId: string;
+  actorEmail: string;
+  actorRole: "owner" | "superadmin" | "system";
+  category: ActivityCategory;
+  action: string;
+  summary: string;
+  details?: Record<string, unknown> | null;
+  createdAt: string;
+}

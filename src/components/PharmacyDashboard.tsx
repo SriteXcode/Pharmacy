@@ -11,21 +11,28 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   FileText,
   History,
+  KeyRound,
   Loader2,
   LogOut,
   Plus,
   QrCode,
+  RefreshCw,
   Save,
+  Search,
   Shield,
   SlidersHorizontal,
   Trash2,
   Upload,
   UserCheck,
+  Users,
 } from "lucide-react";
 import type {
+  ActivityLogDTO,
   ComplianceDocCategory,
   ComplianceDocItem,
   CustomMedicineFieldItem,
@@ -34,6 +41,7 @@ import type {
   PharmacistItem,
   PharmacyDTO,
   StockLogDTO,
+  StoreUserDTO,
 } from "@/types/pharmacy";
 import { UP_DISTRICTS } from "@/lib/up-districts";
 import { computeFreshness, formatIstDateTime } from "@/lib/date-format";
@@ -74,13 +82,17 @@ interface PharmacyDashboardProps {
   initialPharmacy: PharmacyDTO;
   initialMedicines: MedicineDTO[];
   initialLogs: StockLogDTO[];
+  initialActivities?: ActivityLogDTO[];
   officialUrl: string;
   previewUrl: string;
   publicHref: string;
   isSuperAdmin: boolean;
+  currentUserId?: string;
+  currentUserRole?: "superadmin" | "owner" | "staff";
+  currentAccessLevel?: "admin" | "stock_only";
 }
 
-type TabKey = "stock" | "profile" | "qr" | "reminders";
+type TabKey = "stock" | "profile" | "qr" | "reminders" | "users" | "activity";
 
 interface ParsedRow {
   brandName: string;
@@ -167,18 +179,159 @@ export function PharmacyDashboard({
   initialPharmacy,
   initialMedicines,
   initialLogs,
+  initialActivities = [],
   officialUrl,
   previewUrl,
   publicHref,
   isSuperAdmin,
+  currentUserId = "",
+  currentUserRole = "owner",
+  currentAccessLevel = "admin",
 }: PharmacyDashboardProps) {
+  const canManageUsers =
+    currentUserRole === "superadmin" || currentUserRole === "owner";
+  const canEditProfile =
+    currentUserRole === "superadmin" || currentAccessLevel !== "stock_only";
+
   const router = useRouter();
   const [tab, setTab] = useState<TabKey>("stock");
   const [pharmacy, setPharmacy] = useState<PharmacyDTO>(initialPharmacy);
   const [medicines, setMedicines] = useState<MedicineDTO[]>(initialMedicines);
   const [logs] = useState<StockLogDTO[]>(initialLogs);
+  const [activities, setActivities] =
+    useState<ActivityLogDTO[]>(initialActivities);
+  const [activityCategory, setActivityCategory] = useState("all");
+  const [activityQuery, setActivityQuery] = useState("");
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityTotalPages, setActivityTotalPages] = useState(1);
+  const [loadingActivity, setLoadingActivity] = useState(false);
+
+  // Store Team Access Management
+  const [storeUsers, setStoreUsers] = useState<StoreUserDTO[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [addingUser, setAddingUser] = useState(false);
+  const [showNewUserPassword, setShowNewUserPassword] = useState(false);
+  const [newUserForm, setNewUserForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+    role: "owner" as "owner" | "staff",
+    accessLevel: "admin" as "admin" | "stock_only",
+  });
+
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
+
+  const fetchStoreUsers = async () => {
+    if (!canManageUsers) return;
+    setLoadingUsers(true);
+    try {
+      const res = await fetch(`/api/pharmacies/${pharmacy._id}/users`);
+      if (res.ok) {
+        const data = await res.json();
+        setStoreUsers(data.users || []);
+      }
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  const handleAddStoreUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddingUser(true);
+    setToast("");
+    try {
+      const res = await fetch(`/api/pharmacies/${pharmacy._id}/users`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newUserForm),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setToast(data.error || "Failed to add user.");
+        return;
+      }
+      setStoreUsers((prev) => [data.user, ...prev]);
+      setNewUserForm({
+        name: "",
+        email: "",
+        password: "",
+        role: "owner",
+        accessLevel: "admin",
+      });
+      setToast(`Added store access for ${data.user.email}`);
+    } finally {
+      setAddingUser(false);
+    }
+  };
+
+  const handleUpdateStoreUser = async (
+    userId: string,
+    payload: Record<string, unknown>,
+    successMsg: string
+  ) => {
+    setToast("");
+    const res = await fetch(
+      `/api/pharmacies/${pharmacy._id}/users/${userId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      setToast(data.error || "Could not update user access.");
+      return;
+    }
+    setStoreUsers((prev) =>
+      prev.map((u) => (u._id === userId ? data.user : u))
+    );
+    setToast(successMsg);
+  };
+
+  const handleRemoveStoreUser = async (user: StoreUserDTO) => {
+    if (!window.confirm(`Remove dashboard access for ${user.name} (${user.email})?`)) {
+      return;
+    }
+    const res = await fetch(
+      `/api/pharmacies/${pharmacy._id}/users/${user._id}`,
+      { method: "DELETE" }
+    );
+    const data = await res.json();
+    if (!res.ok) {
+      setToast(data.error || "Failed to remove user.");
+      return;
+    }
+    setStoreUsers((prev) => prev.filter((u) => u._id !== user._id));
+    setToast(`Removed access for ${user.email}.`);
+  };
+
+  const fetchActivities = async (
+    nextPage = activityPage,
+    nextCategory = activityCategory,
+    nextQuery = activityQuery
+  ) => {
+    setLoadingActivity(true);
+    try {
+      const params = new URLSearchParams({
+        page: String(nextPage),
+        limit: "20",
+        category: nextCategory,
+      });
+      if (nextQuery.trim()) params.set("q", nextQuery.trim());
+      const res = await fetch(
+        `/api/pharmacies/${pharmacy._id}/activity?${params.toString()}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setActivities(data.activities || []);
+        setActivityTotalPages(data.totalPages || 1);
+      }
+    } finally {
+      setLoadingActivity(false);
+    }
+  };
 
   // Excel/CSV Upload State
   const [parsedRows, setParsedRows] = useState<ParsedRow[]>([]);
@@ -673,18 +826,20 @@ export function PharmacyDashboard({
             <FileSpreadsheet className="h-4 w-4" />
             Weekly Stock ({medicines.length})
           </button>
-          <button
-            type="button"
-            onClick={() => setTab("profile")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
-              tab === "profile"
-                ? "bg-teal-700 text-white"
-                : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            <Building2 className="h-4 w-4" />
-            Licences & Pharmacist
-          </button>
+          {canEditProfile && (
+            <button
+              type="button"
+              onClick={() => setTab("profile")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
+                tab === "profile"
+                  ? "bg-teal-700 text-white"
+                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Building2 className="h-4 w-4" />
+              Licences & Pharmacist
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setTab("qr")}
@@ -697,17 +852,51 @@ export function PharmacyDashboard({
             <QrCode className="h-4 w-4" />
             Counter QR Standee
           </button>
+          {canEditProfile && (
+            <button
+              type="button"
+              onClick={() => setTab("reminders")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
+                tab === "reminders"
+                  ? "bg-teal-700 text-white"
+                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Bell className="h-4 w-4" />
+              Phone, Mail & WhatsApp Reminders
+            </button>
+          )}
+          {canManageUsers && (
+            <button
+              type="button"
+              onClick={() => {
+                setTab("users");
+                void fetchStoreUsers();
+              }}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
+                tab === "users"
+                  ? "bg-teal-700 text-white"
+                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Users className="h-4 w-4" />
+              Team Access
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setTab("reminders")}
+            onClick={() => {
+              setTab("activity");
+              void fetchActivities(1, activityCategory, activityQuery);
+            }}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
-              tab === "reminders"
+              tab === "activity"
                 ? "bg-teal-700 text-white"
                 : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
             }`}
           >
-            <Bell className="h-4 w-4" />
-            Phone, Mail & WhatsApp Reminders
+            <History className="h-4 w-4" />
+            Activity Log
           </button>
         </div>
 
@@ -826,7 +1015,8 @@ export function PharmacyDashboard({
             </div>
 
             {/* Custom Medicine Input Fields & Excel Template Columns */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            {canEditProfile && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
@@ -947,7 +1137,8 @@ export function PharmacyDashboard({
                   ))}
                 </div>
               )}
-            </div>
+              </div>
+            )}
 
             {/* Quick Add Single Medicine */}
             <form
@@ -1892,6 +2083,458 @@ export function PharmacyDashboard({
                       </span>
                     </div>
                   ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: FULL OWNER ACTIVITY LOG */}
+        {tab === "activity" && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                    <History className="h-5 w-5 text-teal-700" />
+                    Full Store Activity &amp; Change Log
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Tracks every stock edit, Excel upload, profile update,
+                    licence/pharmacist change, document upload, custom field
+                    update, and admin action.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={activityQuery}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setActivityQuery(val);
+                        setActivityPage(1);
+                        void fetchActivities(1, activityCategory, val);
+                      }}
+                      placeholder="Search changes or user..."
+                      className="rounded-xl border border-slate-300 py-1.5 pl-8 pr-3 text-xs focus:border-teal-600 focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loadingActivity}
+                    onClick={() =>
+                      void fetchActivities(
+                        activityPage,
+                        activityCategory,
+                        activityQuery
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${loadingActivity ? "animate-spin" : ""}`}
+                    />
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {/* Category Filters */}
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {[
+                  { key: "all", label: "All Changes" },
+                  { key: "stock", label: "Stock" },
+                  { key: "profile", label: "Profile" },
+                  { key: "licence", label: "Licences" },
+                  { key: "pharmacist", label: "Pharmacists" },
+                  { key: "document", label: "Documents" },
+                  { key: "fields", label: "Custom Fields" },
+                  { key: "reminders", label: "Reminders" },
+                  { key: "users", label: "Team Access" },
+                  { key: "admin", label: "Admin" },
+                ].map((cat) => (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    onClick={() => {
+                      setActivityCategory(cat.key);
+                      setActivityPage(1);
+                      void fetchActivities(1, cat.key, activityQuery);
+                    }}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      activityCategory === cat.key
+                        ? "bg-teal-700 text-white"
+                        : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Activity Timeline Table */}
+              <div className="mt-4 divide-y divide-slate-100">
+                {activities.length === 0 ? (
+                  <p className="py-10 text-center text-sm text-slate-500">
+                    No activity recorded for this filter yet. Any updates you
+                    make will appear here automatically.
+                  </p>
+                ) : (
+                  activities.map((act) => (
+                    <div
+                      key={act._id}
+                      className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-teal-800 ring-1 ring-teal-200">
+                            {act.category}
+                          </span>
+                          <span className="font-mono text-[10px] font-semibold text-slate-400">
+                            {act.action}
+                          </span>
+                        </div>
+                        <p className="text-sm font-semibold text-slate-900">
+                          {act.summary}
+                        </p>
+                      </div>
+
+                      <div className="shrink-0 text-left text-xs text-slate-500 sm:text-right">
+                        <p className="font-semibold text-slate-700">
+                          {formatIstDateTime(act.createdAt)}
+                        </p>
+                        <p>
+                          by {act.actorEmail}{" "}
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
+                            {act.actorRole}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {activityTotalPages > 1 && (
+                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
+                  <span className="text-slate-500">
+                    Page <strong>{activityPage}</strong> of{" "}
+                    <strong>{activityTotalPages}</strong>
+                  </span>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={activityPage <= 1 || loadingActivity}
+                      onClick={() => {
+                        const p = activityPage - 1;
+                        setActivityPage(p);
+                        void fetchActivities(p, activityCategory, activityQuery);
+                      }}
+                      className="rounded-lg border border-slate-300 px-3 py-1 font-semibold text-slate-700 disabled:opacity-45"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        activityPage >= activityTotalPages || loadingActivity
+                      }
+                      onClick={() => {
+                        const p = activityPage + 1;
+                        setActivityPage(p);
+                        void fetchActivities(p, activityCategory, activityQuery);
+                      }}
+                      className="rounded-lg border border-slate-300 px-3 py-1 font-semibold text-slate-700 disabled:opacity-45"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 6: TEAM & ADMIN ACCESS MANAGEMENT */}
+        {tab === "users" && canManageUsers && (
+          <div className="space-y-6">
+            <form
+              onSubmit={handleAddStoreUser}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+            >
+              <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+                <Users className="h-5 w-5 text-teal-700" />
+                Add Admin / Staff Access for {pharmacy.name}
+              </h2>
+              <p className="mt-1 text-xs text-slate-600">
+                Grant dashboard login access to your co-owners, pharmacists, or
+                stock operators. They can only access this store.
+              </p>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <input
+                  required
+                  placeholder="Full Name *"
+                  value={newUserForm.name}
+                  onChange={(e) =>
+                    setNewUserForm({ ...newUserForm, name: e.target.value })
+                  }
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+                <input
+                  required
+                  type="email"
+                  placeholder="Login Email *"
+                  value={newUserForm.email}
+                  onChange={(e) =>
+                    setNewUserForm({ ...newUserForm, email: e.target.value })
+                  }
+                  className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+                <div className="relative">
+                  <input
+                    required
+                    minLength={6}
+                    type={showNewUserPassword ? "text" : "password"}
+                    placeholder="Password (min 6) *"
+                    value={newUserForm.password}
+                    onChange={(e) =>
+                      setNewUserForm({
+                        ...newUserForm,
+                        password: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-300 py-2 pl-3 pr-9 text-sm"
+                  />
+                  <button
+                    type="button"
+                    aria-label={
+                      showNewUserPassword ? "Hide password" : "Show password"
+                    }
+                    onClick={() => setShowNewUserPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    {showNewUserPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+                <select
+                  value={newUserForm.role}
+                  onChange={(e) => {
+                    const role =
+                      e.target.value === "owner" ? "owner" : "staff";
+                    setNewUserForm({
+                      ...newUserForm,
+                      role,
+                      accessLevel:
+                        role === "owner" ? "admin" : newUserForm.accessLevel,
+                    });
+                  }}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                >
+                  <option value="owner">Store Admin (Owner)</option>
+                  <option value="staff">Store Staff</option>
+                </select>
+                <select
+                  disabled={newUserForm.role === "owner"}
+                  value={
+                    newUserForm.role === "owner"
+                      ? "admin"
+                      : newUserForm.accessLevel
+                  }
+                  onChange={(e) =>
+                    setNewUserForm({
+                      ...newUserForm,
+                      accessLevel:
+                        e.target.value === "stock_only"
+                          ? "stock_only"
+                          : "admin",
+                    })
+                  }
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                >
+                  <option value="admin">Full Store Access</option>
+                  <option value="stock_only">Stock &amp; QR Only</option>
+                </select>
+              </div>
+
+              <div className="mt-4 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={addingUser}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                >
+                  {addingUser ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  Add User Access
+                </button>
+              </div>
+            </form>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-slate-900">
+                  Authorized Store Users ({storeUsers.length})
+                </h3>
+                <button
+                  type="button"
+                  disabled={loadingUsers}
+                  onClick={() => void fetchStoreUsers()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${loadingUsers ? "animate-spin" : ""}`}
+                  />
+                  Refresh
+                </button>
+              </div>
+
+              <div className="mt-4 divide-y divide-slate-100">
+                {storeUsers.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-slate-500">
+                    {loadingUsers
+                      ? "Loading store users..."
+                      : "No users found for this store."}
+                  </p>
+                ) : (
+                  storeUsers.map((u) => {
+                    const isSelf = u._id === currentUserId;
+                    return (
+                      <div
+                        key={u._id}
+                        className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-slate-900">
+                              {u.name}
+                            </span>
+                            {isSelf && (
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                You
+                              </span>
+                            )}
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                                u.role === "owner"
+                                  ? "bg-teal-50 text-teal-800 ring-1 ring-teal-200"
+                                  : "bg-blue-50 text-blue-800 ring-1 ring-blue-200"
+                              }`}
+                            >
+                              {u.role === "owner" ? "Store Admin" : "Staff"}
+                            </span>
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                              {u.accessLevel === "stock_only"
+                                ? "Stock & QR Only"
+                                : "Full Store Access"}
+                            </span>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                u.isActive
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-rose-50 text-rose-700"
+                              }`}
+                            >
+                              {u.isActive ? "Active" : "Disabled"}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 font-mono text-xs text-slate-500">
+                            {u.email}
+                            {u.createdBy ? ` • added by ${u.createdBy}` : ""}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            disabled={isSelf}
+                            value={`${u.role}:${u.accessLevel}`}
+                            onChange={(e) => {
+                              const [role, accessLevel] =
+                                e.target.value.split(":");
+                              void handleUpdateStoreUser(
+                                u._id,
+                                { role, accessLevel },
+                                `Updated permissions for ${u.email}.`
+                              );
+                            }}
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50"
+                          >
+                            <option value="owner:admin">
+                              Store Admin (Full)
+                            </option>
+                            <option value="staff:admin">
+                              Staff (Full Store)
+                            </option>
+                            <option value="staff:stock_only">
+                              Staff (Stock &amp; QR Only)
+                            </option>
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const np = window.prompt(
+                                `Enter new password for ${u.email} (min 6 chars):`
+                              );
+                              if (np && np.length >= 6) {
+                                void handleUpdateStoreUser(
+                                  u._id,
+                                  { newPassword: np },
+                                  `Password reset for ${u.email}.`
+                                );
+                              } else if (np !== null) {
+                                setToast(
+                                  "Password must be at least 6 characters."
+                                );
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            Reset Password
+                          </button>
+
+                          {!isSelf && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleUpdateStoreUser(
+                                    u._id,
+                                    { isActive: !u.isActive },
+                                    `${u.isActive ? "Disabled" : "Enabled"} access for ${u.email}.`
+                                  )
+                                }
+                                className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                                  u.isActive
+                                    ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                    : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                                }`}
+                              >
+                                {u.isActive ? "Disable" : "Enable"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleRemoveStoreUser(u)}
+                                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>

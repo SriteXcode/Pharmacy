@@ -13,9 +13,24 @@ const UserSchema = new Schema(
     passwordHash: { type: String, required: true },
     role: {
       type: String,
-      enum: ["superadmin", "owner"],
+      enum: ["superadmin", "owner", "staff"],
       default: "owner",
       required: true,
+    },
+    accessLevel: {
+      type: String,
+      enum: ["admin", "stock_only"],
+      default: "admin",
+      required: true,
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+    createdBy: {
+      type: String,
+      default: "",
+      trim: true,
     },
     pharmacyId: {
       type: Schema.Types.ObjectId,
@@ -28,6 +43,7 @@ const UserSchema = new Schema(
 
 export type UserDocument = InferSchemaType<typeof UserSchema> & {
   _id: mongoose.Types.ObjectId;
+  createdAt: Date;
 };
 
 export const User: Model<UserDocument> =

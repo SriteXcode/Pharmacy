@@ -3,6 +3,7 @@ import { connectDB } from "@/lib/db";
 import { canAccessPharmacy, getSession } from "@/lib/auth";
 import { Pharmacy } from "@/models/Pharmacy";
 import { dispatchPharmacyReminders } from "@/lib/reminders";
+import { recordActivity } from "@/lib/activity";
 
 export async function POST(request: Request) {
   const session = await getSession();
@@ -20,5 +21,13 @@ export async function POST(request: Request) {
   }
 
   const result = await dispatchPharmacyReminders(pharmacy, { isTest: true });
+  await recordActivity({
+    pharmacyId,
+    actorEmail: session?.email || "owner",
+    actorRole: session?.role === "superadmin" ? "superadmin" : "owner",
+    category: "reminders",
+    action: "TEST_REMINDER_SENT",
+    summary: `Sent test reminder (Push: ${result.webPush.sent}, Email: ${result.email.sent})`,
+  });
   return NextResponse.json({ result });
 }

@@ -41,17 +41,23 @@ export default async function PreviewPharmacyDashboardPage({
     );
   }
 
-  const { medicines, logs } = await loadPharmacyInventoryAndLogs(pharmacy._id);
+  const { medicines, logs, activities } = await loadPharmacyInventoryAndLogs(
+    pharmacy._id
+  );
 
   return (
     <PharmacyDashboard
       initialPharmacy={pharmacy}
       initialMedicines={medicines}
       initialLogs={logs}
+      initialActivities={activities}
       officialUrl={getPharmacyPublicUrl(pharmacy)}
       previewUrl={getPharmacyPreviewUrl(pharmacy.slug)}
       publicHref={`/p/${pharmacy.slug}`}
       isSuperAdmin={session?.role === "superadmin"}
+      currentUserId={session?.userId || ""}
+      currentUserRole={session?.role || "owner"}
+      currentAccessLevel={session?.accessLevel || "admin"}
     />
   );
 }

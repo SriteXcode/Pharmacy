@@ -4,6 +4,7 @@ import { canAccessPharmacy, getSession } from "@/lib/auth";
 import { Medicine } from "@/models/Medicine";
 import { Pharmacy } from "@/models/Pharmacy";
 import { StockUpdateLog } from "@/models/StockUpdateLog";
+import { recordActivity } from "@/lib/activity";
 
 export async function PATCH(
   request: Request,
@@ -17,6 +18,11 @@ export async function PATCH(
 
   const body = await request.json();
   await connectDB();
+
+  const existing = await Medicine.findOne({ _id: medId, pharmacyId: id }).lean();
+  if (!existing) {
+    return NextResponse.json({ error: "Medicine not found" }, { status: 404 });
+  }
 
   const update: Record<string, unknown> = {};
   for (const key of [
@@ -50,6 +56,32 @@ export async function PATCH(
   const now = new Date();
   await Pharmacy.updateOne({ _id: id }, { $set: { lastStockUpdatedAt: now } });
 
+  const changes: string[] = [];
+  if (body.quantity !== undefined && body.quantity !== existing.quantity) {
+    changes.push(`qty ${existing.quantity ?? 0} → ${body.quantity}`);
+  }
+  if (
+    body.stockStatus !== undefined &&
+    body.stockStatus !== existing.stockStatus
+  ) {
+    changes.push(`status ${existing.stockStatus} → ${body.stockStatus}`);
+  }
+  for (const field of ["brandName", "mrp", "ptr", "ptc", "customFields"] as const) {
+    if (body[field] !== undefined) {
+      changes.push(field);
+    }
+  }
+
+  await recordActivity({
+    pharmacyId: id,
+    actorEmail: session?.email || "owner",
+    actorRole: session?.role === "superadmin" ? "superadmin" : "owner",
+    category: "stock",
+    action: "MEDICINE_UPDATED",
+    summary: `Updated "${updated.brandName}" (${changes.join(", ") || "details"})`,
+    details: { brandName: updated.brandName, update },
+  });
+
   return NextResponse.json({
     medicine: {
       ...updated,
@@ -71,17 +103,30 @@ export async function DELETE(
   }
 
   await connectDB();
+  const existing = await Medicine.findOne({ _id: medId, pharmacyId: id }).lean();
   await Medicine.deleteOne({ _id: medId, pharmacyId: id });
   const now = new Date();
   await Pharmacy.updateOne({ _id: id }, { $set: { lastStockUpdatedAt: now } });
 
   const count = await Medicine.countDocuments({ pharmacyId: id });
+  const deletedName = existing?.brandName || "Medicine item";
+
   await StockUpdateLog.create({
     pharmacyId: id,
     updatedBy: session?.email || "owner",
     itemCount: count,
     source: "manual",
-    notes: "Removed medicine item",
+    notes: `Removed ${deletedName}`,
+  });
+
+  await recordActivity({
+    pharmacyId: id,
+    actorEmail: session?.email || "owner",
+    actorRole: session?.role === "superadmin" ? "superadmin" : "owner",
+    category: "stock",
+    action: "MEDICINE_DELETED",
+    summary: `Removed medicine "${deletedName}" from stock`,
+    details: { brandName: deletedName, remainingCount: count },
   });
 
   return NextResponse.json({ ok: true, lastStockUpdatedAt: now.toISOString() });

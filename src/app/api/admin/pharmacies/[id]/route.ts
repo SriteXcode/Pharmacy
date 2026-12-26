@@ -6,6 +6,7 @@ import { User } from "@/models/User";
 import { Medicine } from "@/models/Medicine";
 import { PushSubscription } from "@/models/PushSubscription";
 import { StockUpdateLog } from "@/models/StockUpdateLog";
+import { recordActivity } from "@/lib/activity";
 
 export async function PATCH(
   request: Request,
@@ -20,6 +21,11 @@ export async function PATCH(
   const body = await request.json();
 
   await connectDB();
+  const prev = await Pharmacy.findById(id).lean();
+  if (!prev) {
+    return NextResponse.json({ error: "Pharmacy not found" }, { status: 404 });
+  }
+
   const update: Record<string, unknown> = {};
 
   if (body.storeType === "retail" || body.storeType === "hospital") {
@@ -67,6 +73,56 @@ export async function PATCH(
       { pharmacyId: id, role: "owner" },
       { $set: { passwordHash: await hashPassword(body.newOwnerPassword) } }
     );
+    await recordActivity({
+      pharmacyId: id,
+      actorEmail: session.email,
+      actorRole: "superadmin",
+      category: "admin",
+      action: "OWNER_PASSWORD_RESET",
+      summary: "Super-Admin reset owner login password",
+    });
+  }
+
+  if (update.storeType && update.storeType !== prev.storeType) {
+    await recordActivity({
+      pharmacyId: id,
+      actorEmail: session.email,
+      actorRole: "superadmin",
+      category: "admin",
+      action: "MODE_SWITCHED",
+      summary: `Switched store mode from ${prev.storeType.toUpperCase()} to ${String(update.storeType).toUpperCase()}`,
+      details: { from: prev.storeType, to: update.storeType },
+    });
+  }
+
+  const slugChanged = Boolean(update.slug && update.slug !== prev.slug);
+  const domainChanged =
+    body.customDomain !== undefined &&
+    (updated.customDomain || "") !== (prev.customDomain || "");
+
+  if (slugChanged || domainChanged) {
+    await recordActivity({
+      pharmacyId: id,
+      actorEmail: session.email,
+      actorRole: "superadmin",
+      category: "admin",
+      action: "DOMAIN_UPDATED",
+      summary: updated.customDomain
+        ? `Updated store web address (${updated.customDomain})`
+        : "Updated store web address",
+      details: { customDomain: updated.customDomain || null },
+    });
+  }
+
+  if (typeof body.isActive === "boolean" && body.isActive !== prev.isActive) {
+    await recordActivity({
+      pharmacyId: id,
+      actorEmail: session.email,
+      actorRole: "superadmin",
+      category: "admin",
+      action: "STORE_STATUS_UPDATED",
+      summary: `Store marked as ${body.isActive ? "Active" : "Inactive"}`,
+    });
   }
 
   return NextResponse.json({

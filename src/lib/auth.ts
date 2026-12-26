@@ -4,11 +4,15 @@ import { cookies } from "next/headers";
 
 export const SESSION_COOKIE_NAME = "fsda_session";
 
+export type UserRole = "superadmin" | "owner" | "staff";
+export type AccessLevel = "admin" | "stock_only";
+
 export interface SessionPayload {
   userId: string;
   email: string;
   name: string;
-  role: "superadmin" | "owner";
+  role: UserRole;
+  accessLevel: AccessLevel;
   pharmacyId: string | null;
 }
 
@@ -41,11 +45,21 @@ export async function verifySessionToken(
 ): Promise<SessionPayload | null> {
   try {
     const { payload } = await jwtVerify(token, getJwtSecret());
+    const role: UserRole =
+      payload.role === "superadmin"
+        ? "superadmin"
+        : payload.role === "staff"
+          ? "staff"
+          : "owner";
+    const accessLevel: AccessLevel =
+      payload.accessLevel === "stock_only" ? "stock_only" : "admin";
+
     return {
       userId: String(payload.userId),
       email: String(payload.email),
       name: String(payload.name),
-      role: payload.role === "superadmin" ? "superadmin" : "owner",
+      role,
+      accessLevel,
       pharmacyId: payload.pharmacyId ? String(payload.pharmacyId) : null,
     };
   } catch {
@@ -67,4 +81,22 @@ export function canAccessPharmacy(
   if (!session) return false;
   if (session.role === "superadmin") return true;
   return session.pharmacyId === pharmacyId;
+}
+
+export function canManagePharmacyUsers(
+  session: SessionPayload | null,
+  pharmacyId: string
+): boolean {
+  if (!session) return false;
+  if (session.role === "superadmin") return true;
+  return session.role === "owner" && session.pharmacyId === pharmacyId;
+}
+
+export function canEditPharmacyProfile(
+  session: SessionPayload | null,
+  pharmacyId: string
+): boolean {
+  if (!canAccessPharmacy(session, pharmacyId)) return false;
+  if (session?.role === "superadmin") return true;
+  return session?.accessLevel !== "stock_only";
 }

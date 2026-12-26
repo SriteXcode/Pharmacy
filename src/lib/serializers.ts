@@ -2,7 +2,13 @@ import { connectDB } from "@/lib/db";
 import { Medicine, type MedicineDocument } from "@/models/Medicine";
 import type { PharmacyDocument } from "@/models/Pharmacy";
 import { StockUpdateLog, type StockUpdateLogDocument } from "@/models/StockUpdateLog";
-import type { MedicineDTO, PharmacyDTO, StockLogDTO } from "@/types/pharmacy";
+import { ActivityLog, type ActivityLogDocument } from "@/models/ActivityLog";
+import type {
+  ActivityLogDTO,
+  MedicineDTO,
+  PharmacyDTO,
+  StockLogDTO,
+} from "@/types/pharmacy";
 import { normalizeDisplayImageUrl } from "@/lib/media-url";
 
 export function serializePharmacy(doc: PharmacyDocument): PharmacyDTO {
@@ -101,19 +107,41 @@ export function serializeStockLog(doc: StockUpdateLogDocument): StockLogDTO {
   };
 }
 
+export function serializeActivityLog(doc: ActivityLogDocument): ActivityLogDTO {
+  return {
+    _id: doc._id.toString(),
+    pharmacyId: doc.pharmacyId.toString(),
+    actorEmail: doc.actorEmail,
+    actorRole: doc.actorRole,
+    category: doc.category,
+    action: doc.action,
+    summary: doc.summary,
+    details:
+      doc.details && typeof doc.details === "object"
+        ? (doc.details as Record<string, unknown>)
+        : null,
+    createdAt: new Date(doc.createdAt).toISOString(),
+  };
+}
+
 export async function loadPharmacyInventoryAndLogs(pharmacyId: string) {
   await connectDB();
-  const [meds, logs] = await Promise.all([
+  const [meds, logs, activities] = await Promise.all([
     Medicine.find({ pharmacyId }).sort({ brandName: 1 }).lean<MedicineDocument[]>(),
     StockUpdateLog.find({ pharmacyId })
       .sort({ createdAt: -1 })
       .limit(15)
       .lean<StockUpdateLogDocument[]>(),
+    ActivityLog.find({ pharmacyId })
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean<ActivityLogDocument[]>(),
   ]);
 
   return {
     medicines: meds.map(serializeMedicine),
     logs: logs.map(serializeStockLog),
+    activities: activities.map(serializeActivityLog),
   };
 }
 

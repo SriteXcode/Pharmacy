@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { canAccessPharmacy, getSession } from "@/lib/auth";
 import { PushSubscription } from "@/models/PushSubscription";
+import { recordActivity } from "@/lib/activity";
 
 export async function POST(request: Request) {
   const session = await getSession();
@@ -41,6 +42,15 @@ export async function POST(request: Request) {
     { upsert: true, new: true }
   );
 
+  await recordActivity({
+    pharmacyId,
+    actorEmail: session?.email || "owner",
+    actorRole: session?.role === "superadmin" ? "superadmin" : "owner",
+    category: "reminders",
+    action: "PUSH_DEVICE_SUBSCRIBED",
+    summary: "Enabled VAPID phone/browser push reminders on a device",
+  });
+
   return NextResponse.json({ ok: true });
 }
 
@@ -56,5 +66,13 @@ export async function DELETE(request: Request) {
 
   await connectDB();
   await PushSubscription.deleteOne({ pharmacyId, endpoint });
+  await recordActivity({
+    pharmacyId,
+    actorEmail: session?.email || "owner",
+    actorRole: session?.role === "superadmin" ? "superadmin" : "owner",
+    category: "reminders",
+    action: "PUSH_DEVICE_UNSUBSCRIBED",
+    summary: "Disabled VAPID phone/browser push reminders on a device",
+  });
   return NextResponse.json({ ok: true });
 }

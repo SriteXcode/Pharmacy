@@ -38,6 +38,13 @@ export async function POST(request: Request) {
       );
     }
 
+    if (user.isActive === false) {
+      return NextResponse.json(
+        { error: "Your access has been disabled by the store owner." },
+        { status: 403 }
+      );
+    }
+
     const userPharmacyId = user.pharmacyId ? user.pharmacyId.toString() : null;
     if (
       scopedPharmacyId &&
@@ -55,6 +62,7 @@ export async function POST(request: Request) {
       email: user.email,
       name: user.name,
       role: user.role,
+      accessLevel: user.accessLevel === "stock_only" ? "stock_only" : "admin",
       pharmacyId: userPharmacyId,
     });
 
@@ -64,6 +72,7 @@ export async function POST(request: Request) {
         email: user.email,
         name: user.name,
         role: user.role,
+        accessLevel: user.accessLevel === "stock_only" ? "stock_only" : "admin",
         pharmacyId: userPharmacyId,
       },
     });

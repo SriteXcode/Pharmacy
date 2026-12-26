@@ -6,6 +6,7 @@ import {
   dispatchPharmacyReminders,
   type ReminderDispatchResult,
 } from "@/lib/reminders";
+import { recordActivity } from "@/lib/activity";
 
 // Meta WhatsApp Webhook verification handshake
 export async function GET(request: Request) {
@@ -69,7 +70,16 @@ export async function POST(request: Request) {
   const results: ReminderDispatchResult[] = [];
 
   for (const pharmacy of duePharmacies) {
-    results.push(await dispatchPharmacyReminders(pharmacy));
+    const res = await dispatchPharmacyReminders(pharmacy);
+    results.push(res);
+    await recordActivity({
+      pharmacyId: pharmacy._id.toString(),
+      actorEmail: session?.email || "cron-scheduler",
+      actorRole: session?.role === "superadmin" ? "superadmin" : "system",
+      category: "reminders",
+      action: "WEEKLY_REMINDER_DISPATCHED",
+      summary: `Dispatched weekly reminder (Push: ${res.webPush.sent}, Email: ${res.email.sent}, WhatsApp: ${res.whatsapp.sent})`,
+    });
   }
 
   return NextResponse.json({

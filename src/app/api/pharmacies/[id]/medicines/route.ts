@@ -4,6 +4,7 @@ import { canAccessPharmacy, getSession } from "@/lib/auth";
 import { Medicine } from "@/models/Medicine";
 import { Pharmacy } from "@/models/Pharmacy";
 import { StockUpdateLog } from "@/models/StockUpdateLog";
+import { recordActivity } from "@/lib/activity";
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -154,6 +155,16 @@ export async function POST(
       notes: mode === "replace" ? "Full weekly stock replacement" : "Appended stock items",
     });
 
+    await recordActivity({
+      pharmacyId: id,
+      actorEmail: session?.email || "owner",
+      actorRole: session?.role === "superadmin" ? "superadmin" : "owner",
+      category: "stock",
+      action: "STOCK_BULK_IMPORT",
+      summary: `Published ${docs.length} medicines via Excel/CSV (${mode === "replace" ? "full replace" : "append"})`,
+      details: { itemCount: docs.length, mode },
+    });
+
     return NextResponse.json({
       ok: true,
       insertedCount: docs.length,
@@ -196,6 +207,21 @@ export async function POST(
     itemCount: count,
     source: "manual",
     notes: `Added ${brandName}`,
+  });
+
+  await recordActivity({
+    pharmacyId: id,
+    actorEmail: session?.email || "owner",
+    actorRole: session?.role === "superadmin" ? "superadmin" : "owner",
+    category: "stock",
+    action: "MEDICINE_ADDED",
+    summary: `Added medicine "${brandName}" (Qty: ${created.quantity ?? 0}, Status: ${created.stockStatus})`,
+    details: {
+      brandName,
+      quantity: created.quantity ?? 0,
+      stockStatus: created.stockStatus,
+      mrp: created.mrp ?? null,
+    },
   });
 
   return NextResponse.json(
