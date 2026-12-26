@@ -6,6 +6,11 @@ import {
   CustomThemePreset,
   type CustomThemePresetDocument,
 } from "@/models/CustomThemePreset";
+import { ensureDefaultPlans } from "@/models/PlanConfig";
+import {
+  OnboardingLead,
+  type OnboardingLeadDocument,
+} from "@/models/OnboardingLead";
 import { Medicine } from "@/models/Medicine";
 import { getComplianceStatus, getPharmacyPublicUrl } from "@/lib/tenant";
 import { serializePharmacy } from "@/lib/serializers";
@@ -23,7 +28,7 @@ export default async function AdminPage() {
   }
 
   await connectDB();
-  const [pharmacies, presets, medCounts] = await Promise.all([
+  const [pharmacies, presets, medCounts, plans, leads] = await Promise.all([
     Pharmacy.find().sort({ createdAt: -1 }).lean<PharmacyDocument[]>(),
     CustomThemePreset.find()
       .sort({ createdAt: -1 })
@@ -31,6 +36,11 @@ export default async function AdminPage() {
     Medicine.aggregate([
       { $group: { _id: "$pharmacyId", count: { $sum: 1 } } },
     ]),
+    ensureDefaultPlans(),
+    OnboardingLead.find()
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean<OnboardingLeadDocument[]>(),
   ]);
   const countMap = new Map(
     medCounts.map((m: { _id: unknown; count: number }) => [String(m._id), m.count])
@@ -61,10 +71,40 @@ export default async function AdminPage() {
     },
   }));
 
+  const serializedLeads = leads.map((l) => ({
+    _id: l._id.toString(),
+    storeName: l.storeName,
+    storeType: (l.storeType === "hospital" ? "hospital" : "retail") as
+      | "retail"
+      | "hospital",
+    district: l.district,
+    contactName: l.contactName,
+    phone: l.phone,
+    email: l.email || "",
+    plan: (l.plan === "retail_pro" || l.plan === "hospital_pro"
+      ? l.plan
+      : "retail_basic") as "retail_basic" | "retail_pro" | "hospital_pro",
+    requestType: (l.requestType === "onboarding"
+      ? "onboarding"
+      : "preview") as "preview" | "onboarding",
+    notes: l.notes || "",
+    status: (l.status === "contacted" ||
+    l.status === "trial_launched" ||
+    l.status === "onboarded"
+      ? l.status
+      : "new") as "new" | "contacted" | "trial_launched" | "onboarded",
+    linkedPharmacySlug: l.linkedPharmacySlug || "",
+    createdAt: l.createdAt
+      ? new Date(l.createdAt).toISOString()
+      : new Date().toISOString(),
+  }));
+
   return (
     <SuperAdminConsole
       initialPharmacies={rows}
       initialPresets={savedPresets}
+      initialPlans={plans}
+      initialLeads={serializedLeads}
     />
   );
 }

@@ -3,6 +3,7 @@ import type {
   ThemePalette,
   ThemePresetKey,
 } from "@/lib/theme-presets";
+import type { PlanStatusKey, PlanTierKey } from "@/lib/plans";
 
 export type StoreType = "retail" | "hospital";
 
@@ -64,6 +65,10 @@ export interface PharmacyDTO {
   customDomain?: string;
   storeType: StoreType;
   isActive: boolean;
+  planTier: PlanTierKey;
+  planStatus: PlanStatusKey;
+  planValidUpto: string;
+  planNotes: string;
   themeColor: string;
   themePreset: ThemePresetKey;
   layoutVariant: LayoutVariantKey;
@@ -144,5 +149,21 @@ export interface ActivityLogDTO {
   action: string;
   summary: string;
   details?: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface OnboardingLeadDTO {
+  _id: string;
+  storeName: string;
+  storeType: StoreType;
+  district: string;
+  contactName: string;
+  phone: string;
+  email: string;
+  plan: PlanTierKey;
+  requestType: "preview" | "onboarding";
+  notes: string;
+  status: "new" | "contacted" | "trial_launched" | "onboarded";
+  linkedPharmacySlug: string;
   createdAt: string;
 }

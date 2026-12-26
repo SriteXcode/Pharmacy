@@ -8,21 +8,36 @@ import {
   BellRing,
   BookmarkPlus,
   Building2,
+  CreditCard,
+  Crown,
   ExternalLink,
   Eye,
   Globe,
+  Inbox,
   Loader2,
   LogOut,
   Palette,
+  PhoneCall,
   Plus,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import type { ComplianceStatus } from "@/lib/tenant";
-import type { PharmacyDTO, StoreType } from "@/types/pharmacy";
+import type { OnboardingLeadDTO, PharmacyDTO, StoreType } from "@/types/pharmacy";
 import { UP_DISTRICTS } from "@/lib/up-districts";
+import {
+  DEFAULT_PLANS,
+  formatInr,
+  PLAN_FEATURE_META,
+  type PlanDTO,
+  type PlanFeatureKey,
+  type PlanStatusKey,
+  type PlanTierKey,
+} from "@/lib/plans";
 import { useToast } from "@/components/ToastProvider";
 import {
   LAYOUT_VARIANTS,
@@ -49,16 +64,51 @@ export interface SavedPresetItem {
 interface SuperAdminConsoleProps {
   initialPharmacies: AdminPharmacyRow[];
   initialPresets?: SavedPresetItem[];
+  initialPlans?: PlanDTO[];
+  initialLeads?: OnboardingLeadDTO[];
 }
 
 export function SuperAdminConsole({
   initialPharmacies,
   initialPresets = [],
+  initialPlans = DEFAULT_PLANS,
+  initialLeads = [],
 }: SuperAdminConsoleProps) {
   const router = useRouter();
   const showToast = useToast();
   const [pharmacies, setPharmacies] =
     useState<AdminPharmacyRow[]>(initialPharmacies);
+  const [plans, setPlans] = useState<PlanDTO[]>(initialPlans);
+  const [leads, setLeads] = useState<OnboardingLeadDTO[]>(initialLeads);
+  const [adminTab, setAdminTab] = useState<"stores" | "leads" | "plans">(
+    "stores"
+  );
+  const [planEditRow, setPlanEditRow] = useState<AdminPharmacyRow | null>(null);
+  const [storePlanForm, setStorePlanForm] = useState<{
+    planTier: PlanTierKey;
+    planStatus: PlanStatusKey;
+    planValidUpto: string;
+    planNotes: string;
+  }>({
+    planTier: "retail_basic",
+    planStatus: "active",
+    planValidUpto: "",
+    planNotes: "",
+  });
+  const [savingStorePlan, setSavingStorePlan] = useState(false);
+  const [editingPlanTier, setEditingPlanTier] =
+    useState<PlanTierKey>("retail_basic");
+  const [planConfigDraft, setPlanConfigDraft] = useState<PlanDTO>(
+    initialPlans[0] || DEFAULT_PLANS[0]
+  );
+  const [savingPlanConfig, setSavingPlanConfig] = useState(false);
+  const [trialResultBanner, setTrialResultBanner] = useState<{
+    name: string;
+    slug: string;
+    publicUrl: string;
+    email: string;
+    password: string;
+  } | null>(null);
   const [savedPresets, setSavedPresets] =
     useState<SavedPresetItem[]>(initialPresets);
   const [newPresetName, setNewPresetName] = useState("");
@@ -90,6 +140,11 @@ export function SuperAdminConsole({
     slug: "",
     customDomain: "",
     storeType: "retail" as StoreType,
+    planTier: "retail_basic" as PlanTierKey,
+    planStatus: "active" as PlanStatusKey,
+    planValidUpto: "31-Dec-2027",
+    seedSampleTrial: false,
+    leadId: "",
     themePreset: "lime" as ThemePresetKey,
     layoutVariant: "modern-cards" as LayoutVariantKey,
     customPalette: { ...THEME_PRESETS.lime.palette } as ThemePalette,
@@ -129,6 +184,11 @@ export function SuperAdminConsole({
         slug: form.slug,
         customDomain: form.customDomain || undefined,
         storeType: form.storeType,
+        planTier: form.planTier,
+        planStatus: form.planStatus,
+        planValidUpto: form.planValidUpto,
+        seedSampleTrial: form.seedSampleTrial,
+        leadId: form.leadId || undefined,
         themePreset: form.themePreset,
         layoutVariant: form.layoutVariant,
         themeColor:
@@ -180,6 +240,29 @@ export function SuperAdminConsole({
         return;
       }
       setShowCreate(false);
+      if (form.leadId) {
+        setLeads((prev) =>
+          prev.map((l) =>
+            l._id === form.leadId
+              ? {
+                  ...l,
+                  status:
+                    form.planStatus === "trial" ? "trial_launched" : "onboarded",
+                  linkedPharmacySlug: data.pharmacy.slug,
+                }
+              : l
+          )
+        );
+      }
+      if (form.seedSampleTrial) {
+        setTrialResultBanner({
+          name: data.pharmacy.name,
+          slug: data.pharmacy.slug,
+          publicUrl: data.pharmacy.publicUrl || `/p/${data.pharmacy.slug}`,
+          email: form.ownerEmail,
+          password: form.ownerPassword,
+        });
+      }
       const okMsg = `Created ${data.pharmacy.name} (${data.pharmacy.storeType} mode). Owner can log in now.`;
       setMessage(okMsg);
       showToast.success(okMsg);
@@ -424,6 +507,176 @@ export function SuperAdminConsole({
     }
   };
 
+  const openStorePlanModal = (row: AdminPharmacyRow) => {
+    setStorePlanForm({
+      planTier: row.planTier || "retail_basic",
+      planStatus: row.planStatus || "active",
+      planValidUpto: row.planValidUpto || "",
+      planNotes: row.planNotes || "",
+    });
+    setPlanEditRow(row);
+  };
+
+  const handleSaveStorePlan = async () => {
+    if (!planEditRow) return;
+    setSavingStorePlan(true);
+    try {
+      const res = await fetch(`/api/admin/pharmacies/${planEditRow._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(storePlanForm),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.error || "Could not update store plan.");
+        return;
+      }
+      if (data.pharmacy) {
+        setPharmacies((prev) =>
+          prev.map((item) =>
+            item._id === planEditRow._id ? { ...item, ...data.pharmacy } : item
+          )
+        );
+      }
+      await reloadPharmacies();
+      router.refresh();
+      showToast.success(`Updated plan for ${planEditRow.name}.`);
+      setPlanEditRow(null);
+    } finally {
+      setSavingStorePlan(false);
+    }
+  };
+
+  const selectPlanConfigForEdit = (tier: PlanTierKey) => {
+    setEditingPlanTier(tier);
+    const found =
+      plans.find((p) => p.tier === tier) ||
+      DEFAULT_PLANS.find((p) => p.tier === tier) ||
+      DEFAULT_PLANS[0];
+    setPlanConfigDraft({
+      ...found,
+      highlights: [...found.highlights],
+      features: { ...found.features },
+    });
+  };
+
+  const handleSavePlanConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPlanConfig(true);
+    try {
+      const res = await fetch("/api/admin/plans", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(planConfigDraft),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast.error(data.error || "Could not save plan configuration.");
+        return;
+      }
+      if (Array.isArray(data.plans)) {
+        setPlans(data.plans);
+      }
+      router.refresh();
+      showToast.success(
+        `Saved "${planConfigDraft.name}" (${formatInr(planConfigDraft.priceInr)}) pricing & features.`
+      );
+    } finally {
+      setSavingPlanConfig(false);
+    }
+  };
+
+  const handleUpdateLeadStatus = async (
+    leadId: string,
+    status: OnboardingLeadDTO["status"]
+  ) => {
+    const res = await fetch(`/api/leads/${leadId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      setLeads((prev) =>
+        prev.map((l) => (l._id === leadId ? { ...l, status } : l))
+      );
+      showToast.success(`Marked inquiry as ${status.replace("_", " ")}.`);
+    }
+  };
+
+  const handleDeleteLead = async (leadId: string) => {
+    const res = await fetch(`/api/leads/${leadId}`, { method: "DELETE" });
+    if (res.ok) {
+      setLeads((prev) => prev.filter((l) => l._id !== leadId));
+      showToast.info("Removed inquiry.");
+    }
+  };
+
+  const handleLaunchTrialFromLead = async (lead: OnboardingLeadDTO) => {
+    const baseSlug = lead.storeName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 24);
+    const randomSuffix = lead._id.slice(-4).toLowerCase();
+    const slug = `${baseSlug || "store"}-trial-${randomSuffix}`;
+    const email =
+      lead.email || `${slug.replace(/[^a-z0-9]/g, "")}@trial-store.in`;
+    const password = `Trial@${randomSuffix}9`;
+
+    setMessage("");
+    const res = await fetch("/api/admin/pharmacies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: lead.storeName,
+        slug,
+        storeType: lead.storeType,
+        planTier: lead.plan,
+        planStatus: "trial",
+        planValidUpto: "7-Day Trial",
+        seedSampleTrial: true,
+        leadId: lead._id,
+        proprietorName: lead.contactName,
+        district: lead.district,
+        address: `${lead.district}, Uttar Pradesh`,
+        phone: lead.phone,
+        ownerEmail: email,
+        ownerPassword: password,
+        themePreset: lead.storeType === "hospital" ? "clinical-blue" : "lime",
+        layoutVariant:
+          lead.storeType === "hospital" ? "clinical-table" : "modern-cards",
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      const err = data.error || "Failed to launch trial subdomain.";
+      setMessage(err);
+      showToast.error(err);
+      return;
+    }
+
+    setLeads((prev) =>
+      prev.map((l) =>
+        l._id === lead._id
+          ? {
+              ...l,
+              status: "trial_launched",
+              linkedPharmacySlug: data.pharmacy.slug,
+            }
+          : l
+      )
+    );
+    setTrialResultBanner({
+      name: data.pharmacy.name,
+      slug: data.pharmacy.slug,
+      publicUrl: data.pharmacy.publicUrl || `/p/${data.pharmacy.slug}`,
+      email,
+      password,
+    });
+    await reloadPharmacies();
+    showToast.success(`Live trial subdomain launched: /p/${data.pharmacy.slug}`);
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
@@ -441,6 +694,21 @@ export function SuperAdminConsole({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAdminTab("plans");
+                selectPlanConfigForEdit(editingPlanTier);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold ${
+                adminTab === "plans"
+                  ? "border-teal-700 bg-teal-50 text-teal-900"
+                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              <CreditCard className="h-4 w-4" />
+              Edit Plans &amp; Prices
+            </button>
             <button
               type="button"
               onClick={handleRunReminders}
@@ -475,6 +743,86 @@ export function SuperAdminConsole({
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+        {/* Console Section Tabs */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+          <button
+            type="button"
+            onClick={() => setAdminTab("stores")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold ${
+              adminTab === "stores"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <Building2 className="h-4 w-4" />
+            Pharmacies &amp; Hospitals ({pharmacies.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdminTab("leads")}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold ${
+              adminTab === "leads"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <Inbox className="h-4 w-4" />
+            Preview &amp; Onboarding Requests ({leads.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminTab("plans");
+              selectPlanConfigForEdit(editingPlanTier);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold ${
+              adminTab === "plans"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            Plans, Prices &amp; Feature Access
+          </button>
+        </div>
+
+        {trialResultBanner && (
+          <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-xs text-emerald-950 shadow-xs">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-sm font-extrabold">
+                  Live Trial Subdomain Provisioned: {trialResultBanner.name}
+                </p>
+                <p className="mt-1">
+                  Preview Link:{" "}
+                  <Link
+                    href={`/p/${trialResultBanner.slug}`}
+                    target="_blank"
+                    className="font-mono font-bold underline"
+                  >
+                    /p/{trialResultBanner.slug}
+                  </Link>{" "}
+                  • Subdomain:{" "}
+                  <strong className="font-mono">
+                    {trialResultBanner.publicUrl}
+                  </strong>
+                </p>
+                <p className="mt-1 font-mono">
+                  Owner Demo Login: <strong>{trialResultBanner.email}</strong>{" "}
+                  | Password: <strong>{trialResultBanner.password}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTrialResultBanner(null)}
+                className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {message && (
           <div className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900">
             {message}
@@ -536,6 +884,51 @@ export function SuperAdminConsole({
                   Hospital Pharmacy Mode (PTR / PTC / MRP)
                 </option>
               </select>
+              <select
+                value={form.planTier}
+                onChange={(e) =>
+                  setForm({ ...form, planTier: e.target.value as PlanTierKey })
+                }
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold"
+              >
+                {plans.map((pl) => (
+                  <option key={pl.tier} value={pl.tier}>
+                    Plan: {pl.name} ({formatInr(pl.priceInr)})
+                  </option>
+                ))}
+              </select>
+              <select
+                value={form.planStatus}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    planStatus: e.target.value as PlanStatusKey,
+                  })
+                }
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold"
+              >
+                <option value="active">Plan Status: Active (Paid)</option>
+                <option value="trial">Plan Status: Trial Subdomain</option>
+                <option value="expired">Plan Status: Expired</option>
+              </select>
+              <input
+                placeholder="Valid Upto (e.g. 31-Dec-2027 or 7-Day Trial)"
+                value={form.planValidUpto}
+                onChange={(e) =>
+                  setForm({ ...form, planValidUpto: e.target.value })
+                }
+                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={form.seedSampleTrial}
+                  onChange={(e) =>
+                    setForm({ ...form, seedSampleTrial: e.target.checked })
+                  }
+                />
+                Seed sample medicines, licence &amp; pharmacist (for instant trial subdomain preview)
+              </label>
               <select
                 value={form.district}
                 onChange={(e) => setForm({ ...form, district: e.target.value })}
@@ -722,12 +1115,14 @@ export function SuperAdminConsole({
         )}
 
         {/* Pharmacies Table */}
+        {adminTab === "stores" && (
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
                 <th className="py-3 pr-3">Pharmacy</th>
                 <th className="py-3 pr-3">Mode</th>
+                <th className="py-3 pr-3">Plan &amp; Status</th>
                 <th className="py-3 pr-3">Theme &amp; Layout</th>
                 <th className="py-3 pr-3">Subdomain / Custom Domain</th>
                 <th className="py-3 pr-3">Compliance</th>
@@ -759,6 +1154,48 @@ export function SuperAdminConsole({
                       {p.storeType === "hospital" ? "Hospital" : "Retail"}
                       <RefreshCw className="ml-1 h-3 w-3 opacity-60" />
                     </button>
+                  </td>
+                  <td className="py-3 pr-3">
+                    {(() => {
+                      const pl =
+                        plans.find((x) => x.tier === p.planTier) || plans[0];
+                      const statusTone =
+                        p.planStatus === "expired"
+                          ? "bg-rose-50 text-rose-700"
+                          : p.planStatus === "trial"
+                            ? "bg-amber-50 text-amber-700"
+                            : "bg-emerald-50 text-emerald-700";
+                      return (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <Crown className="h-3.5 w-3.5 text-amber-600" />
+                            <span className="text-xs font-bold text-slate-900">
+                              {pl?.name || "Retail Basic"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${statusTone}`}
+                            >
+                              {p.planStatus || "active"}
+                            </span>
+                            {p.planValidUpto && (
+                              <span className="text-[10px] text-slate-500">
+                                {p.planValidUpto}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openStorePlanModal(p)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+                          >
+                            <CreditCard className="h-3 w-3" />
+                            Manage Plan
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="py-3 pr-3">
                     {(() => {
@@ -858,7 +1295,7 @@ export function SuperAdminConsole({
               ))}
               {pharmacies.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-500">
+                  <td colSpan={8} className="py-8 text-center text-slate-500">
                     No pharmacies yet. Click &ldquo;New Pharmacy / Hospital&rdquo;
                     or run <code>npm run seed</code>.
                   </td>
@@ -867,7 +1304,488 @@ export function SuperAdminConsole({
             </tbody>
           </table>
         </div>
+        )}
+
+        {/* Preview & Onboarding Requests Tab */}
+        {adminTab === "leads" && (
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-900">
+                Preview &amp; Onboarding Requests
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Trial subdomains are private and only launched by Super-Admin
+                after contacting the pharmacy owner.
+              </p>
+            </div>
+
+            {leads.length === 0 ? (
+              <p className="py-8 text-center text-sm text-slate-500">
+                No preview or onboarding inquiries submitted yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {leads.map((lead) => {
+                  const requestedPlan =
+                    plans.find((pl) => pl.tier === lead.plan) || plans[0];
+                  return (
+                    <div
+                      key={lead._id}
+                      className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-extrabold text-slate-900">
+                            {lead.storeName}
+                          </span>
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-slate-700">
+                            {lead.storeType}
+                          </span>
+                          <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[10px] font-bold text-teal-800">
+                            {requestedPlan?.name} ({formatInr(requestedPlan?.priceInr || 1999)})
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                              lead.status === "onboarded"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : lead.status === "trial_launched"
+                                  ? "bg-purple-50 text-purple-700"
+                                  : lead.status === "contacted"
+                                    ? "bg-blue-50 text-blue-700"
+                                    : "bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            {lead.status.replace("_", " ")}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600">
+                          Contact: <strong>{lead.contactName}</strong> •{" "}
+                          <span className="font-mono">{lead.phone}</span> •{" "}
+                          {lead.district}, UP
+                          {lead.notes ? ` • Note: ${lead.notes}` : ""}
+                        </p>
+                        {lead.linkedPharmacySlug && (
+                          <p className="text-xs text-emerald-700">
+                            Launched Store:{" "}
+                            <Link
+                              href={`/p/${lead.linkedPharmacySlug}`}
+                              target="_blank"
+                              className="font-mono font-bold underline"
+                            >
+                              /p/{lead.linkedPharmacySlug}
+                            </Link>
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={`https://wa.me/${lead.phone.replace(/[^0-9]/g, "")}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          <PhoneCall className="h-3.5 w-3.5" />
+                          WhatsApp
+                        </a>
+                        {!lead.linkedPharmacySlug && (
+                          <button
+                            type="button"
+                            onClick={() => void handleLaunchTrialFromLead(lead)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            Launch Trial Subdomain
+                          </button>
+                        )}
+                        <select
+                          value={lead.status}
+                          onChange={(e) =>
+                            void handleUpdateLeadStatus(
+                              lead._id,
+                              e.target.value as OnboardingLeadDTO["status"]
+                            )
+                          }
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                        >
+                          <option value="new">New</option>
+                          <option value="contacted">Contacted</option>
+                          <option value="trial_launched">Trial Launched</option>
+                          <option value="onboarded">Onboarded</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteLead(lead._id)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Plans, Pricing & Feature Entitlements Editor */}
+        {adminTab === "plans" && (
+          <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-900">
+                Plans, Pricing &amp; Feature Entitlements
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Edit plan prices, descriptions, and which Pro features each tier
+                unlocks. Changes reflect immediately on the public sales page and
+                in every owner dashboard.
+              </p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              {plans.map((pl) => {
+                const selected = editingPlanTier === pl.tier;
+                return (
+                  <button
+                    key={pl.tier}
+                    type="button"
+                    onClick={() => selectPlanConfigForEdit(pl.tier)}
+                    className={`rounded-xl border p-4 text-left transition ${
+                      selected
+                        ? "border-teal-600 bg-teal-50/70 ring-2 ring-teal-500/20"
+                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-extrabold text-slate-900">
+                        {pl.name}
+                      </span>
+                      <span className="font-mono text-sm font-black text-teal-800">
+                        {formatInr(pl.priceInr)}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">{pl.tagline}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <form
+              onSubmit={handleSavePlanConfig}
+              className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-5"
+            >
+              <div className="grid gap-3 sm:grid-cols-4">
+                <div>
+                  <label className="text-xs font-bold text-slate-700">
+                    Plan Name
+                  </label>
+                  <input
+                    required
+                    value={planConfigDraft.name}
+                    onChange={(e) =>
+                      setPlanConfigDraft({
+                        ...planConfigDraft,
+                        name: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700">
+                    Annual Price (INR ₹)
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    value={planConfigDraft.priceInr}
+                    onChange={(e) =>
+                      setPlanConfigDraft({
+                        ...planConfigDraft,
+                        priceInr: Number(e.target.value) || 0,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700">
+                    Billing Cycle Label
+                  </label>
+                  <input
+                    required
+                    value={planConfigDraft.billingCycle}
+                    onChange={(e) =>
+                      setPlanConfigDraft({
+                        ...planConfigDraft,
+                        billingCycle: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700">
+                    Recommended For
+                  </label>
+                  <input
+                    value={planConfigDraft.recommendedFor}
+                    onChange={(e) =>
+                      setPlanConfigDraft({
+                        ...planConfigDraft,
+                        recommendedFor: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="text-xs font-bold text-slate-700">
+                    Tagline
+                  </label>
+                  <input
+                    value={planConfigDraft.tagline}
+                    onChange={(e) =>
+                      setPlanConfigDraft({
+                        ...planConfigDraft,
+                        tagline: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                </div>
+                <label className="mt-5 flex items-center gap-2 text-xs font-bold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={planConfigDraft.isPopular}
+                    onChange={(e) =>
+                      setPlanConfigDraft({
+                        ...planConfigDraft,
+                        isPopular: e.target.checked,
+                      })
+                    }
+                  />
+                  Mark &ldquo;Most Popular&rdquo;
+                </label>
+              </div>
+
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  Features Unlocked Under This Plan (Hard-Locked Otherwise)
+                </p>
+                <div className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                  {PLAN_FEATURE_META.map((feat) => {
+                    const enabled = Boolean(
+                      planConfigDraft.features[feat.key as PlanFeatureKey]
+                    );
+                    return (
+                      <label
+                        key={feat.key}
+                        className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs transition ${
+                          enabled
+                            ? "border-teal-500 bg-white ring-1 ring-teal-500/20"
+                            : "border-slate-200 bg-slate-100/70 opacity-80"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={enabled}
+                          onChange={(e) =>
+                            setPlanConfigDraft({
+                              ...planConfigDraft,
+                              features: {
+                                ...planConfigDraft.features,
+                                [feat.key]: e.target.checked,
+                              },
+                            })
+                          }
+                          className="mt-0.5"
+                        />
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            {feat.label}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {feat.description}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700">
+                  Bullet Highlights (One per line)
+                </label>
+                <textarea
+                  rows={4}
+                  value={planConfigDraft.highlights.join("\n")}
+                  onChange={(e) =>
+                    setPlanConfigDraft({
+                      ...planConfigDraft,
+                      highlights: e.target.value.split("\n"),
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs"
+                />
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingPlanConfig}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                >
+                  {savingPlanConfig && (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  )}
+                  Save Plan Pricing &amp; Entitlements
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </main>
+
+      {/* PER-PHARMACY SUBSCRIPTION PLAN MODAL (SUPER-ADMIN ONLY) */}
+      {planEditRow && (
+        <div
+          onClick={() => !savingStorePlan && setPlanEditRow(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold uppercase text-amber-800">
+                  <Crown className="h-3.5 w-3.5" /> Super-Admin Plan Control
+                </span>
+                <h3 className="mt-1 text-lg font-extrabold text-slate-900">
+                  {planEditRow.name}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Upgrading the plan unlocks Pro features in this store&apos;s
+                  owner dashboard &amp; APIs immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !savingStorePlan && setPlanEditRow(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className="text-xs font-bold text-slate-700">
+                  Assigned Plan Tier
+                </label>
+                <select
+                  value={storePlanForm.planTier}
+                  onChange={(e) =>
+                    setStorePlanForm({
+                      ...storePlanForm,
+                      planTier: e.target.value as PlanTierKey,
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                >
+                  {plans.map((pl) => (
+                    <option key={pl.tier} value={pl.tier}>
+                      {pl.name} — {formatInr(pl.priceInr)} {pl.billingCycle}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700">
+                    Plan Status
+                  </label>
+                  <select
+                    value={storePlanForm.planStatus}
+                    onChange={(e) =>
+                      setStorePlanForm({
+                        ...storePlanForm,
+                        planStatus: e.target.value as PlanStatusKey,
+                      })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
+                  >
+                    <option value="active">Active (Paid)</option>
+                    <option value="trial">Trial</option>
+                    <option value="expired">Expired (Locked)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700">
+                    Valid Upto
+                  </label>
+                  <input
+                    placeholder="31-Dec-2027"
+                    value={storePlanForm.planValidUpto}
+                    onChange={(e) =>
+                      setStorePlanForm({
+                        ...storePlanForm,
+                        planValidUpto: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700">
+                  Admin Billing Notes
+                </label>
+                <input
+                  placeholder="Optional invoice / UPI ref / renewal note"
+                  value={storePlanForm.planNotes}
+                  onChange={(e) =>
+                    setStorePlanForm({
+                      ...storePlanForm,
+                      planNotes: e.target.value,
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingStorePlan}
+                onClick={() => setPlanEditRow(null)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingStorePlan}
+                onClick={handleSaveStorePlan}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {savingStorePlan && (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                )}
+                Save Plan Assignment
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CONFIRMATION MODAL FOR HOSPITAL <-> RETAIL MODE SWITCH */}
       {pendingTypeSwitch && (

@@ -6,7 +6,9 @@ import {
   hashPassword,
 } from "@/lib/auth";
 import { User, type UserDocument } from "@/models/User";
+import { Pharmacy, type PharmacyDocument } from "@/models/Pharmacy";
 import { recordActivity } from "@/lib/activity";
+import { assertPharmacyFeature } from "@/lib/plan-guard";
 
 export async function PATCH(
   request: Request,
@@ -20,6 +22,18 @@ export async function PATCH(
 
   const body = await request.json();
   await connectDB();
+
+  const pharmacy = await Pharmacy.findById(id).lean<PharmacyDocument>();
+  if (pharmacy) {
+    const guard = await assertPharmacyFeature(
+      pharmacy,
+      "teamAccess",
+      session?.role === "superadmin"
+    );
+    if (!guard.allowed) {
+      return NextResponse.json({ error: guard.reason }, { status: 403 });
+    }
+  }
 
   const target = await User.findOne({ _id: userId, pharmacyId: id }).lean<UserDocument>();
   if (!target) {
@@ -124,6 +138,17 @@ export async function DELETE(
   }
 
   await connectDB();
+  const pharmacy = await Pharmacy.findById(id).lean<PharmacyDocument>();
+  if (pharmacy) {
+    const guard = await assertPharmacyFeature(
+      pharmacy,
+      "teamAccess",
+      session?.role === "superadmin"
+    );
+    if (!guard.allowed) {
+      return NextResponse.json({ error: guard.reason }, { status: 403 });
+    }
+  }
   const target = await User.findOne({ _id: userId, pharmacyId: id }).lean<UserDocument>();
   if (!target) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });

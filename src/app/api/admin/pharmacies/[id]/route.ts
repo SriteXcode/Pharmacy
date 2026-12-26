@@ -55,6 +55,24 @@ export async function PATCH(
       await Pharmacy.updateOne({ _id: id }, { $unset: { customDomain: "" } });
     }
   }
+  if (
+    typeof body.planTier === "string" &&
+    ["retail_basic", "retail_pro", "hospital_pro"].includes(body.planTier)
+  ) {
+    update.planTier = body.planTier;
+  }
+  if (
+    typeof body.planStatus === "string" &&
+    ["active", "trial", "expired"].includes(body.planStatus)
+  ) {
+    update.planStatus = body.planStatus;
+  }
+  if (typeof body.planValidUpto === "string") {
+    update.planValidUpto = body.planValidUpto.trim();
+  }
+  if (typeof body.planNotes === "string") {
+    update.planNotes = body.planNotes.trim();
+  }
   if (typeof body.themeColor === "string") {
     update.themeColor = body.themeColor;
   }
@@ -178,6 +196,28 @@ export async function PATCH(
       details: {
         themePreset: updated.themePreset,
         layoutVariant: updated.layoutVariant,
+      },
+    });
+  }
+
+  const planChanged =
+    (update.planTier !== undefined && update.planTier !== prev.planTier) ||
+    (update.planStatus !== undefined && update.planStatus !== prev.planStatus) ||
+    (update.planValidUpto !== undefined &&
+      update.planValidUpto !== prev.planValidUpto);
+
+  if (planChanged) {
+    await recordActivity({
+      pharmacyId: id,
+      actorEmail: session.email,
+      actorRole: "superadmin",
+      category: "admin",
+      action: "PLAN_UPDATED",
+      summary: `Updated subscription plan to ${updated.planTier || "retail_basic"} (${updated.planStatus || "active"}${updated.planValidUpto ? `, valid till ${updated.planValidUpto}` : ""})`,
+      details: {
+        planTier: updated.planTier,
+        planStatus: updated.planStatus,
+        planValidUpto: updated.planValidUpto,
       },
     });
   }

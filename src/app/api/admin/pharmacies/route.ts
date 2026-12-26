@@ -4,8 +4,10 @@ import { getSession, hashPassword } from "@/lib/auth";
 import { Pharmacy, type PharmacyDocument } from "@/models/Pharmacy";
 import { User } from "@/models/User";
 import { Medicine } from "@/models/Medicine";
+import { OnboardingLead } from "@/models/OnboardingLead";
 import { getComplianceStatus, getPharmacyPublicUrl } from "@/lib/tenant";
 import { serializePharmacy } from "@/lib/serializers";
+import type { PlanStatusKey, PlanTierKey } from "@/lib/plans";
 
 export async function GET() {
   const session = await getSession();
@@ -97,11 +99,64 @@ export async function POST(request: Request) {
       );
     }
 
+    const validPlanTiers = new Set<PlanTierKey>([
+      "retail_basic",
+      "retail_pro",
+      "hospital_pro",
+    ]);
+    const validPlanStatuses = new Set<PlanStatusKey>([
+      "active",
+      "trial",
+      "expired",
+    ]);
+    const rawTier = String(body.planTier || "") as PlanTierKey;
+    const planTier: PlanTierKey = validPlanTiers.has(rawTier)
+      ? rawTier
+      : storeType === "hospital"
+        ? "hospital_pro"
+        : "retail_basic";
+    const rawPlanStatus = String(body.planStatus || "") as PlanStatusKey;
+    const planStatus: PlanStatusKey = validPlanStatuses.has(rawPlanStatus)
+      ? rawPlanStatus
+      : "active";
+    const defaultLicences =
+      Array.isArray(body.licences) && body.licences.length > 0
+        ? body.licences
+        : body.seedSampleTrial
+          ? [
+              {
+                formType: "Form 20",
+                licenceNumber: `UP-${slug.slice(0, 4).toUpperCase()}-20-1001`,
+                validFrom: "",
+                validUpto: "31-Dec-2030",
+              },
+            ]
+          : [];
+    const defaultPharmacists =
+      Array.isArray(body.pharmacists) && body.pharmacists.length > 0
+        ? body.pharmacists
+        : body.seedSampleTrial
+          ? [
+              {
+                fullName: String(body.proprietorName || "Registered Pharmacist").trim(),
+                qualification: "B.Pharm",
+                uppcRegNumber: "UPPC-2026-SAMPLE",
+                dutyTimings: "09:00 AM - 09:00 PM",
+                isOnDuty: true,
+                photoUrl: "",
+              },
+            ]
+          : [];
+
     const pharmacy = await Pharmacy.create({
       name,
       slug,
       ...(customDomain ? { customDomain } : {}),
       storeType,
+      planTier,
+      planStatus,
+      planValidUpto: String(body.planValidUpto || "").trim(),
+      planNotes: String(body.planNotes || "").trim(),
       themePreset: body.themePreset || (storeType === "hospital" ? "clinical-blue" : "lime"),
       layoutVariant: body.layoutVariant || (storeType === "hospital" ? "clinical-table" : "modern-cards"),
       ...(body.customPalette ? { customPalette: body.customPalette } : {}),
@@ -117,23 +172,92 @@ export async function POST(request: Request) {
       reminderWhatsappNumber: String(
         body.reminderWhatsappNumber || body.phone || ""
       ).trim(),
-      licences: Array.isArray(body.licences) ? body.licences : [],
-      pharmacists: Array.isArray(body.pharmacists) ? body.pharmacists : [],
+      licences: defaultLicences,
+      pharmacists: defaultPharmacists,
+      ...(body.seedSampleTrial ? { lastStockUpdatedAt: new Date() } : {}),
     });
+
+    if (body.seedSampleTrial) {
+      await Medicine.insertMany([
+        {
+          pharmacyId: pharmacy._id,
+          brandName: "Dolo 650",
+          genericSalt: "Paracetamol (650mg)",
+          manufacturer: "Micro Labs Ltd",
+          packSize: "Strip of 15 tablets",
+          category: "Fever & Pain",
+          stockStatus: "IN_STOCK",
+          quantity: 120,
+          ptr: storeType === "hospital" ? 22.8 : null,
+          ptc: storeType === "hospital" ? 29.0 : null,
+          mrp: 33.76,
+        },
+        {
+          pharmacyId: pharmacy._id,
+          brandName: "Augmentin 625 Duo",
+          genericSalt: "Amoxycillin (500mg) + Clavulanic Acid (125mg)",
+          manufacturer: "GSK Pharmaceuticals",
+          packSize: "Strip of 10 tablets",
+          category: "Antibiotics",
+          stockStatus: "IN_STOCK",
+          quantity: 45,
+          ptr: storeType === "hospital" ? 142.5 : null,
+          ptc: storeType === "hospital" ? 178.0 : null,
+          mrp: 201.71,
+        },
+        {
+          pharmacyId: pharmacy._id,
+          brandName: "Pan-D",
+          genericSalt: "Pantoprazole (40mg) + Domperidone (30mg)",
+          manufacturer: "Alkem Laboratories",
+          packSize: "Strip of 15 capsules",
+          category: "Gastro Care",
+          stockStatus: "LOW_STOCK",
+          quantity: 12,
+          ptr: storeType === "hospital" ? 135.0 : null,
+          ptc: storeType === "hospital" ? 168.0 : null,
+          mrp: 199.0,
+        },
+        {
+          pharmacyId: pharmacy._id,
+          brandName: "Azithral 500",
+          genericSalt: "Azithromycin (500mg)",
+          manufacturer: "Alembic Pharmaceuticals",
+          packSize: "Strip of 5 tablets",
+          category: "Antibiotics",
+          stockStatus: "IN_STOCK",
+          quantity: 60,
+          ptr: storeType === "hospital" ? 95.0 : null,
+          ptc: storeType === "hospital" ? 115.0 : null,
+          mrp: 132.45,
+        },
+      ]);
+    }
+
+    if (body.leadId) {
+      await OnboardingLead.findByIdAndUpdate(String(body.leadId), {
+        $set: {
+          status: planStatus === "trial" ? "trial_launched" : "onboarded",
+          linkedPharmacySlug: pharmacy.slug,
+        },
+      });
+    }
 
     await User.create({
       name: pharmacy.proprietorName || pharmacy.name,
       email: ownerEmail,
       passwordHash: await hashPassword(ownerPassword),
       role: "owner",
+      accessLevel: "admin",
+      isActive: true,
+      createdBy: session.email,
       pharmacyId: pharmacy._id,
     });
 
     return NextResponse.json(
       {
         pharmacy: {
-          ...pharmacy.toObject(),
-          _id: pharmacy._id.toString(),
+          ...serializePharmacy(pharmacy.toObject() as PharmacyDocument),
           publicUrl: getPharmacyPublicUrl(pharmacy),
         },
       },

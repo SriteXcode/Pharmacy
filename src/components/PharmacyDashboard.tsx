@@ -54,6 +54,13 @@ import {
   resolvePharmacyPalette,
   THEME_PRESETS,
 } from "@/lib/theme-presets";
+import {
+  DEFAULT_PLANS,
+  formatInr,
+  hasPlanFeature,
+  PLAN_FEATURE_META,
+  type PlanDTO,
+} from "@/lib/plans";
 import { CloudinaryUploadButton } from "@/components/CloudinaryUploadButton";
 
 const QrStandeeGenerator = dynamic(
@@ -91,6 +98,8 @@ interface PharmacyDashboardProps {
   initialMedicines: MedicineDTO[];
   initialLogs: StockLogDTO[];
   initialActivities?: ActivityLogDTO[];
+  activePlan?: PlanDTO;
+  allPlans?: PlanDTO[];
   officialUrl: string;
   previewUrl: string;
   publicHref: string;
@@ -197,6 +206,7 @@ export function PharmacyDashboard({
   initialMedicines,
   initialLogs,
   initialActivities = [],
+  activePlan,
   officialUrl,
   previewUrl,
   publicHref,
@@ -242,6 +252,65 @@ export function PharmacyDashboard({
   const router = useRouter();
   const [tab, setTab] = useState<TabKey>("stock");
   const [pharmacy, setPharmacy] = useState<PharmacyDTO>(initialPharmacy);
+  const resolvedPlan = activePlan || DEFAULT_PLANS[0];
+  const allowCustomFields =
+    isSuperAdmin ||
+    hasPlanFeature(resolvedPlan, "customMedicineFields", pharmacy.planStatus);
+  const allowDocumentVault =
+    isSuperAdmin ||
+    hasPlanFeature(resolvedPlan, "documentVault", pharmacy.planStatus);
+  const allowTeamAccess =
+    isSuperAdmin ||
+    hasPlanFeature(resolvedPlan, "teamAccess", pharmacy.planStatus);
+  const allowWhatsapp =
+    isSuperAdmin ||
+    hasPlanFeature(resolvedPlan, "whatsappReminders", pharmacy.planStatus);
+
+  const supportWhatsapp =
+    process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "917837313315";
+  const buildUpgradeUrl = (featureLabel: string) =>
+    `https://wa.me/${supportWhatsapp.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
+      `Hi Support, I want to upgrade "${pharmacy.name}" (${pharmacy.slug}) from ${resolvedPlan.name} to unlock ${featureLabel}.`
+    )}`;
+
+  const renderPlanLockCard = (
+    title: string,
+    description: string,
+    requiredPlan = "Retail Pro"
+  ) => (
+    <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5 shadow-xs">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+            <Lock className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-extrabold text-slate-900">{title}</h3>
+              <span className="rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-950">
+                Locked on {resolvedPlan.name}
+                {pharmacy.planStatus === "expired" ? " (Expired)" : ""}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-700">{description}</p>
+            <p className="mt-1 text-[11px] font-semibold text-amber-900">
+              Upgrade to {requiredPlan} (via Super-Admin / Support) to unlock
+              immediately.
+            </p>
+          </div>
+        </div>
+        <a
+          href={buildUpgradeUrl(title)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+        >
+          Request Upgrade
+          <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+      </div>
+    </div>
+  );
   const [medicines, setMedicines] = useState<MedicineDTO[]>(initialMedicines);
   const [logs] = useState<StockLogDTO[]>(initialLogs);
   const [activities, setActivities] =
@@ -1014,7 +1083,9 @@ export function PharmacyDashboard({
               type="button"
               onClick={() => {
                 setTab("users");
-                void fetchStoreUsers();
+                if (allowTeamAccess) {
+                  void fetchStoreUsers();
+                }
               }}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
                 tab === "users"
@@ -1022,7 +1093,11 @@ export function PharmacyDashboard({
                   : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
               }`}
             >
-              <Users className="h-4 w-4" />
+              {allowTeamAccess ? (
+                <Users className="h-4 w-4" />
+              ) : (
+                <Lock className="h-4 w-4 text-amber-600" />
+              )}
               Team Access
             </button>
           )}
@@ -1170,7 +1245,14 @@ export function PharmacyDashboard({
             </div>
 
             {/* Custom Medicine Input Fields & Excel Template Columns */}
-            {canEditProfile && (
+            {canEditProfile && !allowCustomFields && (
+              renderPlanLockCard(
+                "Custom Medicine Inputs & Saved Excel Template",
+                "Add custom columns (Batch No, Expiry Date, Rack No, HSN, Schedule) to your dashboard and Excel template.",
+                "Retail Pro"
+              )
+            )}
+            {canEditProfile && allowCustomFields && (
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -1720,6 +1802,39 @@ export function PharmacyDashboard({
                     />
                   </div>
                 </div>
+                <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Your Active Subscription Plan (Managed by Super-Admin)
+                      </p>
+                      <p className="mt-0.5 text-sm font-extrabold text-slate-900">
+                        {resolvedPlan.name} — {formatInr(resolvedPlan.priceInr)}{" "}
+                        <span className="font-normal text-slate-500">
+                          {resolvedPlan.billingCycle}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-600">
+                        Status:{" "}
+                        <strong className="uppercase">
+                          {pharmacy.planStatus || "active"}
+                        </strong>
+                        {pharmacy.planValidUpto
+                          ? ` • Valid upto: ${pharmacy.planValidUpto}`
+                          : ""}
+                      </p>
+                    </div>
+                    <a
+                      href={buildUpgradeUrl("Plan Upgrade")}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-teal-700 bg-white px-3.5 py-2 text-xs font-bold text-teal-800 hover:bg-teal-50"
+                    >
+                      Request Upgrade
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -2001,6 +2116,13 @@ export function PharmacyDashboard({
             </div>
 
             {/* Additional Public Compliance Documents */}
+            {!allowDocumentVault ? (
+              renderPlanLockCard(
+                "Official Compliance Document Vault (PDF & Images)",
+                "Upload Form 20/21 licences, UPPC pharmacist certificates, and shop authorization documents for public visitor inspection.",
+                "Retail Pro"
+              )
+            ) : (
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -2150,6 +2272,7 @@ export function PharmacyDashboard({
                 )}
               </div>
             </div>
+            )}
 
             <div className="flex justify-end">
               <button
@@ -2216,6 +2339,7 @@ export function PharmacyDashboard({
                     WhatsApp Number (with 91 country code)
                   </label>
                   <input
+                    disabled={!allowWhatsapp}
                     value={pharmacy.reminderWhatsappNumber}
                     onChange={(e) =>
                       setPharmacy({
@@ -2224,8 +2348,22 @@ export function PharmacyDashboard({
                       })
                     }
                     placeholder="9198XXXXXXXX"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-400"
                   />
+                  {!allowWhatsapp && (
+                    <p className="mt-1 text-[11px] font-semibold text-amber-800">
+                      WhatsApp alerts are locked on {resolvedPlan.name}.{" "}
+                      <a
+                        href={buildUpgradeUrl("WhatsApp Weekly Reminders")}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline"
+                      >
+                        Request upgrade
+                      </a>{" "}
+                      (Free Push &amp; Email reminders remain active).
+                    </p>
+                  )}
                 </div>
               </div>
               <button
@@ -2437,7 +2575,14 @@ export function PharmacyDashboard({
         )}
 
         {/* TAB 6: TEAM & ADMIN ACCESS MANAGEMENT */}
-        {tab === "users" && canManageUsers && (
+        {tab === "users" && canManageUsers && !allowTeamAccess && (
+          renderPlanLockCard(
+            "Team & Staff Access Management",
+            "Create additional Store Admin and Stock-Only Staff dashboard logins for your pharmacists and billing operators.",
+            "Retail Pro"
+          )
+        )}
+        {tab === "users" && canManageUsers && allowTeamAccess && (
           <div className="space-y-6">
             <form
               onSubmit={handleAddStoreUser}
@@ -2806,6 +2951,52 @@ export function PharmacyDashboard({
                   <p className="mt-0.5 text-xs font-semibold leading-relaxed text-slate-800">
                     {roleScopeDescription}
                   </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Store Subscription Plan (Administered by Super-Admin)
+                    </p>
+                    <p className="mt-0.5 text-sm font-extrabold text-slate-900">
+                      {resolvedPlan.name} ({formatInr(resolvedPlan.priceInr)}{" "}
+                      {resolvedPlan.billingCycle})
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                      pharmacy.planStatus === "expired"
+                        ? "bg-rose-100 text-rose-700"
+                        : pharmacy.planStatus === "trial"
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-emerald-100 text-emerald-700"
+                    }`}
+                  >
+                    {pharmacy.planStatus || "active"}
+                    {pharmacy.planValidUpto ? ` • ${pharmacy.planValidUpto}` : ""}
+                  </span>
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {PLAN_FEATURE_META.map((f) => {
+                    const enabled = Boolean(
+                      resolvedPlan.features[f.key] &&
+                        pharmacy.planStatus !== "expired"
+                    );
+                    return (
+                      <span
+                        key={f.key}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          enabled
+                            ? "bg-white text-emerald-800 ring-1 ring-emerald-200"
+                            : "bg-slate-100 text-slate-400 line-through"
+                        }`}
+                      >
+                        {enabled ? "✓" : "✕"} {f.label}
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
 

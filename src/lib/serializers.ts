@@ -19,6 +19,12 @@ export function serializePharmacy(doc: PharmacyDocument): PharmacyDTO {
     customDomain: doc.customDomain || undefined,
     storeType: doc.storeType,
     isActive: doc.isActive,
+    planTier:
+      (doc.planTier as PharmacyDTO["planTier"]) ||
+      (doc.storeType === "hospital" ? "hospital_pro" : "retail_basic"),
+    planStatus: (doc.planStatus as PharmacyDTO["planStatus"]) || "active",
+    planValidUpto: doc.planValidUpto || "",
+    planNotes: doc.planNotes || "",
     themeColor: doc.themeColor || "#84D83B",
     themePreset:
       (doc.themePreset as PharmacyDTO["themePreset"]) || "lime",

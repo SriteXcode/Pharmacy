@@ -6,8 +6,9 @@ import {
   hashPassword,
 } from "@/lib/auth";
 import { User, type UserDocument } from "@/models/User";
-import { Pharmacy } from "@/models/Pharmacy";
+import { Pharmacy, type PharmacyDocument } from "@/models/Pharmacy";
 import { recordActivity } from "@/lib/activity";
+import { assertPharmacyFeature } from "@/lib/plan-guard";
 import type { StoreUserDTO } from "@/types/pharmacy";
 
 function serializeStoreUser(u: UserDocument): StoreUserDTO {
@@ -37,6 +38,20 @@ export async function GET(
     }
 
     await connectDB();
+    const pharmacy = await Pharmacy.findById(id).lean<PharmacyDocument>();
+    if (!pharmacy) {
+      return NextResponse.json({ error: "Pharmacy not found" }, { status: 404 });
+    }
+
+    const guard = await assertPharmacyFeature(
+      pharmacy,
+      "teamAccess",
+      session?.role === "superadmin"
+    );
+    if (!guard.allowed) {
+      return NextResponse.json({ error: guard.reason }, { status: 403 });
+    }
+
     const users = await User.find({
       pharmacyId: id,
       role: { $in: ["owner", "staff"] },
@@ -87,9 +102,18 @@ export async function POST(
     }
 
     await connectDB();
-    const pharmacy = await Pharmacy.findById(id).lean();
+    const pharmacy = await Pharmacy.findById(id).lean<PharmacyDocument>();
     if (!pharmacy) {
       return NextResponse.json({ error: "Pharmacy not found" }, { status: 404 });
+    }
+
+    const guard = await assertPharmacyFeature(
+      pharmacy,
+      "teamAccess",
+      session?.role === "superadmin"
+    );
+    if (!guard.allowed) {
+      return NextResponse.json({ error: guard.reason }, { status: 403 });
     }
 
     const existing = await User.findOne({ email }).lean();

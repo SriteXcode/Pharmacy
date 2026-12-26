@@ -105,6 +105,18 @@ const PharmacySchema = new Schema(
       required: true,
     },
     isActive: { type: Boolean, default: true },
+    planTier: {
+      type: String,
+      enum: ["retail_basic", "retail_pro", "hospital_pro"],
+      default: "retail_basic",
+    },
+    planStatus: {
+      type: String,
+      enum: ["active", "trial", "expired"],
+      default: "active",
+    },
+    planValidUpto: { type: String, default: "", trim: true },
+    planNotes: { type: String, default: "", trim: true },
     themeColor: { type: String, default: "#84D83B" },
     themePreset: {
       type: String,
@@ -163,7 +175,9 @@ if (
   existingPharmacyModel &&
   (!existingPharmacyModel.schema.path("themePreset") ||
     !existingPharmacyModel.schema.path("layoutVariant") ||
-    !existingPharmacyModel.schema.path("customPalette"))
+    !existingPharmacyModel.schema.path("customPalette") ||
+    !existingPharmacyModel.schema.path("planTier") ||
+    !existingPharmacyModel.schema.path("planStatus"))
 ) {
   mongoose.deleteModel("Pharmacy");
 }

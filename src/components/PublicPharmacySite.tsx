@@ -34,6 +34,7 @@ import {
   resolvePharmacyPalette,
   type LayoutVariantKey,
 } from "@/lib/theme-presets";
+import { ScrollReveal } from "@/components/ScrollReveal";
 
 const QrStandeeGenerator = dynamic(
   () =>
@@ -1004,6 +1005,7 @@ export function PublicPharmacySite({
         </section>
 
         {/* AVAILABLE STOCKS */}
+        <ScrollReveal>
         <section id="stock" className="scroll-mt-4 space-y-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
@@ -1443,8 +1445,10 @@ export function PublicPharmacySite({
             </div>
           )}
         </section>
+        </ScrollReveal>
 
         {/* OFFICIAL DRUG LICENCE & PREMISES DETAILS */}
+        <ScrollReveal delayMs={80}>
         <section id="licences" className="scroll-mt-4 space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
@@ -1569,9 +1573,11 @@ export function PublicPharmacySite({
             </div>
           </div>
         </section>
+        </ScrollReveal>
 
         {/* UPLOADED COMPLIANCE DOCUMENTS (VIEWABLE BY VISITORS) */}
         {allPublicDocuments.length > 0 && (
+          <ScrollReveal delayMs={80}>
           <section id="documents" className="space-y-4">
             <div>
               <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
@@ -1618,6 +1624,7 @@ export function PublicPharmacySite({
               ))}
             </div>
           </section>
+          </ScrollReveal>
         )}
       </main>
 

@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { canAccessPharmacy, canEditPharmacyProfile, getSession } from "@/lib/auth";
-import { Pharmacy } from "@/models/Pharmacy";
+import { Pharmacy, type PharmacyDocument } from "@/models/Pharmacy";
 import { StockUpdateLog } from "@/models/StockUpdateLog";
 import { ActivityLog } from "@/models/ActivityLog";
 import { getComplianceStatus } from "@/lib/tenant";
 import { recordActivity } from "@/lib/activity";
 import { serializeActivityLog } from "@/lib/serializers";
+import { assertPharmacyFeature } from "@/lib/plan-guard";
 
 export async function GET(
   _request: Request,
@@ -93,9 +94,51 @@ export async function PATCH(
   }
 
   await connectDB();
-  const prev = await Pharmacy.findById(id).lean();
+  const prev = await Pharmacy.findById(id).lean<PharmacyDocument>();
   if (!prev) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  const isSuper = session?.role === "superadmin";
+
+  if (
+    body.medicineFields !== undefined &&
+    JSON.stringify(body.medicineFields || []) !==
+      JSON.stringify(prev.medicineFields || [])
+  ) {
+    const guard = await assertPharmacyFeature(
+      prev,
+      "customMedicineFields",
+      isSuper
+    );
+    if (!guard.allowed) {
+      return NextResponse.json({ error: guard.reason }, { status: 403 });
+    }
+  }
+
+  if (
+    body.documents !== undefined &&
+    JSON.stringify(body.documents || []) !== JSON.stringify(prev.documents || [])
+  ) {
+    const guard = await assertPharmacyFeature(prev, "documentVault", isSuper);
+    if (!guard.allowed) {
+      return NextResponse.json({ error: guard.reason }, { status: 403 });
+    }
+  }
+
+  if (
+    body.reminderWhatsappNumber !== undefined &&
+    String(body.reminderWhatsappNumber || "").trim() !==
+      String(prev.reminderWhatsappNumber || "").trim()
+  ) {
+    const guard = await assertPharmacyFeature(
+      prev,
+      "whatsappReminders",
+      isSuper
+    );
+    if (!guard.allowed) {
+      return NextResponse.json({ error: guard.reason }, { status: 403 });
+    }
   }
 
   const updated = await Pharmacy.findByIdAndUpdate(

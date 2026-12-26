@@ -9,6 +9,7 @@ import {
   loadPharmacyInventoryAndLogs,
   serializePharmacy,
 } from "@/lib/serializers";
+import { resolvePharmacyPlanConfig } from "@/lib/plan-guard";
 import { PharmacyDashboard } from "@/components/PharmacyDashboard";
 import { LoginForm } from "@/components/LoginForm";
 
@@ -41,9 +42,11 @@ export default async function PreviewPharmacyDashboardPage({
     );
   }
 
-  const { medicines, logs, activities } = await loadPharmacyInventoryAndLogs(
-    pharmacy._id
-  );
+  const [{ medicines, logs, activities }, { activePlan, allPlans }] =
+    await Promise.all([
+      loadPharmacyInventoryAndLogs(pharmacy._id),
+      resolvePharmacyPlanConfig(pharmacy),
+    ]);
 
   return (
     <PharmacyDashboard
@@ -51,6 +54,8 @@ export default async function PreviewPharmacyDashboardPage({
       initialMedicines={medicines}
       initialLogs={logs}
       initialActivities={activities}
+      activePlan={activePlan}
+      allPlans={allPlans}
       officialUrl={getPharmacyPublicUrl(pharmacy)}
       previewUrl={getPharmacyPreviewUrl(pharmacy.slug)}
       publicHref={`/p/${pharmacy.slug}`}
