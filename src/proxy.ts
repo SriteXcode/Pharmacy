@@ -19,12 +19,13 @@ export function proxy(request: NextRequest) {
     .trim();
   const rootNoPort = stripPort(rootDomain);
 
-  // Allow root platform domain, www.<root>, and 127.0.0.1 directly
+  // Allow root platform domain, www.<root>, 127.0.0.1, and any *.vercel.app deployment domain directly
   const isRootPlatform =
     host === rootDomain ||
     hostNoPort === rootNoPort ||
     hostNoPort === `www.${rootNoPort}` ||
-    hostNoPort === "127.0.0.1";
+    hostNoPort === "127.0.0.1" ||
+    hostNoPort.endsWith(".vercel.app");
 
   if (isRootPlatform) {
     return NextResponse.next();

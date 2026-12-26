@@ -44,6 +44,10 @@ export function getPharmacyPublicUrl(pharmacy: {
   }
   const root = getRootDomain();
   const protocol = root.includes("localhost") || root.startsWith("127.") ? "http" : "https";
+  // Shared .vercel.app domains do not support sub-subdomains; fall back to /p/<slug> until a custom root domain is linked
+  if (root.endsWith(".vercel.app")) {
+    return `${protocol}://${root}/p/${pharmacy.slug}`;
+  }
   return `${protocol}://${pharmacy.slug}.${root}`;
 }
 
