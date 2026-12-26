@@ -45,13 +45,13 @@ interface PlatformLandingPageProps {
   hospitalDemoSlug: string;
 }
 
-const BRAND_NAME = process.env.NEXT_PUBLIC_BRAND_NAME || "PAPA SYSTEM";
-const SUPPORT_PHONE_DISPLAY = "+91 7837313315";
+const BRAND_NAME = process.env.NEXT_PUBLIC_BRAND_NAME || "DigitalPharmacy";
+const SUPPORT_PHONE_DISPLAY = "+91 8299821825";
 const SUPPORT_WHATSAPP = (
-  process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "917837313315"
+  process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "918299821825"
 ).replace(/[^0-9]/g, "");
 const SUPPORT_EMAIL =
-  process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "Teampapasystem@gmail.com";
+  process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "riteshg0fficial@gmail.com";
 
 const MANDATORY_RULES = [
   {
@@ -129,7 +129,7 @@ const FAQS = [
   },
   {
     q: "How do I get a trial subdomain preview for my store?",
-    a: "Trial subdomains are private and provided only on request after contacting our team. Submit the Request Preview form below or message us on WhatsApp (+91 7837313315) — we will prepare your live trial subdomain and share the link directly with you.",
+    a: "Trial subdomains are private and provided only on request after contacting our team. Submit the Request Preview form below or message us on WhatsApp (+91 8299821825) — we will prepare your live trial subdomain and share the link directly with you.",
   },
   {
     q: "What is the difference between a subdomain and a custom domain?",
@@ -1094,7 +1094,7 @@ export function PlatformLandingPage({
         <div className="mx-auto flex max-w-[1220px] flex-col gap-4 px-4 py-8 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="space-y-1">
             <p className="font-extrabold text-slate-900">
-              {BRAND_NAME} • MSME Reg: UDYAM-UP-28-0255774
+              {BRAND_NAME} • {SUPPORT_PHONE_DISPLAY} • {SUPPORT_EMAIL}
             </p>
             <p className="max-w-2xl text-[11px] leading-relaxed text-slate-500">
               Disclaimer: {BRAND_NAME} is an independent software and compliance

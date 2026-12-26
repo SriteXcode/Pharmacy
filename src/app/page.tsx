@@ -7,7 +7,7 @@ import { PlatformLandingPage } from "@/components/PlatformLandingPage";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "PAPA SYSTEM | UP FSDA Circular 3208 Pharmacy Websites & QR Portals",
+  title: "DigitalPharmacy | UP FSDA Circular 3208 Pharmacy Websites & QR Portals",
   description:
     "24-hour UP FSDA Circular FSDA/OC/2026-27/3208 compliance portal for retail medical stores and hospital pharmacies across all 75 districts of Uttar Pradesh.",
   icons: {

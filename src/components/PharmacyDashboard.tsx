@@ -267,7 +267,7 @@ export function PharmacyDashboard({
     hasPlanFeature(resolvedPlan, "whatsappReminders", pharmacy.planStatus);
 
   const supportWhatsapp =
-    process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "917837313315";
+    process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "918299821825";
   const buildUpgradeUrl = (featureLabel: string) =>
     `https://wa.me/${supportWhatsapp.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
       `Hi Support, I want to upgrade "${pharmacy.name}" (${pharmacy.slug}) from ${resolvedPlan.name} to unlock ${featureLabel}.`
