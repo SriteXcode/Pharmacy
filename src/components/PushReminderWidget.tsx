@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Bell, BellOff, CheckCircle2, Loader2, Send } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 
 interface PushReminderWidgetProps {
   pharmacyId: string;
@@ -30,6 +31,7 @@ export function PushReminderWidget({ pharmacyId }: PushReminderWidgetProps) {
   const [subscribed, setSubscribed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
+  const toast = useToast();
 
   useEffect(() => {
     if (!supported) return;
@@ -44,7 +46,9 @@ export function PushReminderWidget({ pharmacyId }: PushReminderWidgetProps) {
   const handleSubscribe = async () => {
     const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
     if (!vapidPublicKey) {
-      setStatusMsg("VAPID Public Key missing in environment.");
+      const msg = "VAPID Public Key missing in environment.";
+      setStatusMsg(msg);
+      toast.error(msg);
       return;
     }
 
@@ -53,7 +57,9 @@ export function PushReminderWidget({ pharmacyId }: PushReminderWidgetProps) {
     try {
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
-        setStatusMsg("Notification permission denied on this device.");
+        const msg = "Notification permission denied on this device.";
+        setStatusMsg(msg);
+        toast.warning(msg);
         return;
       }
 
@@ -73,16 +79,21 @@ export function PushReminderWidget({ pharmacyId }: PushReminderWidgetProps) {
 
       if (!res.ok) {
         const d = await res.json();
-        setStatusMsg(d.error || "Failed to save subscription.");
+        const msg = d.error || "Failed to save subscription.";
+        setStatusMsg(msg);
+        toast.error(msg);
         return;
       }
 
       setSubscribed(true);
-      setStatusMsg("This phone/browser is now subscribed for weekly reminders!");
+      const okMsg = "This phone/browser is now subscribed for weekly reminders!";
+      setStatusMsg(okMsg);
+      toast.success(okMsg);
     } catch (err) {
-      setStatusMsg(
-        err instanceof Error ? err.message : "Could not enable push alerts."
-      );
+      const msg =
+        err instanceof Error ? err.message : "Could not enable push alerts.";
+      setStatusMsg(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -103,7 +114,9 @@ export function PushReminderWidget({ pharmacyId }: PushReminderWidgetProps) {
         await sub.unsubscribe();
       }
       setSubscribed(false);
-      setStatusMsg("Push notifications disabled on this device.");
+      const msg = "Push notifications disabled on this device.";
+      setStatusMsg(msg);
+      toast.info(msg);
     } finally {
       setLoading(false);
     }
@@ -120,13 +133,15 @@ export function PushReminderWidget({ pharmacyId }: PushReminderWidgetProps) {
       });
       const data = await res.json();
       if (!res.ok) {
-        setStatusMsg(data.error || "Test dispatch failed.");
+        const msg = data.error || "Test dispatch failed.";
+        setStatusMsg(msg);
+        toast.error(msg);
         return;
       }
       const r = data.result;
-      setStatusMsg(
-        `Web Push: ${r.webPush.sent} sent (${r.webPush.skippedReason || "ok"}) | Email: ${r.email.sent} sent (${r.email.skippedReason || "ok"})`
-      );
+      const msg = `Web Push: ${r.webPush.sent} sent (${r.webPush.skippedReason || "ok"}) | Email: ${r.email.sent} sent (${r.email.skippedReason || "ok"})`;
+      setStatusMsg(msg);
+      toast.success(msg);
     } finally {
       setLoading(false);
     }

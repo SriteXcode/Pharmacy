@@ -30,6 +30,10 @@ import {
   normalizeDisplayImageUrl,
   toViewableDocumentUrl,
 } from "@/lib/media-url";
+import {
+  resolvePharmacyPalette,
+  type LayoutVariantKey,
+} from "@/lib/theme-presets";
 
 const QrStandeeGenerator = dynamic(
   () =>
@@ -233,7 +237,9 @@ export function PublicPharmacySite({
   const [lang, setLang] = useState<"en" | "hi">("en");
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
-  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+  const [viewMode, setViewMode] = useState<"grid" | "table">(
+    pharmacy.layoutVariant === "clinical-table" ? "table" : "grid"
+  );
   const [pharmacistIdx, setPharmacistIdx] = useState(0);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [pdfLoading, setPdfLoading] = useState(false);
@@ -281,6 +287,13 @@ export function PublicPharmacySite({
 
   const t = COPY[lang];
   const isHospital = pharmacy.storeType === "hospital";
+  const palette = useMemo(
+    () => resolvePharmacyPalette(pharmacy),
+    [pharmacy]
+  );
+  const layoutVariant: LayoutVariantKey =
+    (pharmacy.layoutVariant as LayoutVariantKey) || "modern-cards";
+  const isCompactMobile = layoutVariant === "compact-mobile";
   const publicCustomFields = useMemo(
     () => (pharmacy.medicineFields || []).filter((f) => f.showOnPublic !== false),
     [pharmacy.medicineFields]
@@ -515,22 +528,48 @@ export function PublicPharmacySite({
       {showSplash && (
         <div
           onClick={() => setShowSplash(false)}
-          className={`fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center bg-gradient-to-br from-[#A7EC68] via-[#97E452] to-[#84D83B] px-6 text-center transition-opacity duration-300 ${
+          style={{
+            background: `linear-gradient(135deg, ${palette.heroFrom}, ${palette.heroTo})`,
+            color: palette.heroText,
+          }}
+          className={`fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center px-6 text-center transition-opacity duration-300 ${
             splashFading ? "pointer-events-none opacity-0" : "opacity-100"
           }`}
         >
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#143310] text-[#9AE655] shadow-xl">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border-2 border-[#9AE655]">
+          <div
+            style={{
+              backgroundColor: palette.darkAccent,
+              color: palette.heroFrom,
+            }}
+            className="flex h-16 w-16 items-center justify-center rounded-2xl shadow-xl"
+          >
+            <div
+              style={{ borderColor: palette.heroFrom }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border-2"
+            >
               <Plus className="h-6 w-6 stroke-[3]" />
             </div>
           </div>
-          <h2 className="mt-4 text-xl font-black tracking-tight text-[#0D2709] sm:text-2xl">
+          <h2
+            style={{ color: palette.heroText }}
+            className="mt-4 text-xl font-black tracking-tight sm:text-2xl"
+          >
             {pharmacy.name}
           </h2>
-          <p className="mt-1 text-xs font-semibold text-[#183B12]">
+          <p
+            style={{ color: palette.heroText, opacity: 0.85 }}
+            className="mt-1 text-xs font-semibold"
+          >
             {pharmacy.district}, Uttar Pradesh • UP FSDA Circular 3208
           </p>
-          <div className="mt-5 flex items-center gap-2 rounded-full bg-[#143310]/10 px-4 py-1.5 text-xs font-bold text-[#0E280A]">
+          <div
+            style={{
+              backgroundColor: palette.softBg,
+              color: palette.darkAccent,
+              border: `1px solid ${palette.softBorder}`,
+            }}
+            className="mt-5 flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold"
+          >
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
             Opening Verified Store Portal...
           </div>
@@ -539,7 +578,11 @@ export function PublicPharmacySite({
 
       {/* TOP NAVIGATION HEADER */}
       <header className="border-b border-slate-100 bg-white">
-        <div className="mx-auto max-w-[1220px] px-4 py-4 sm:px-6">
+        <div
+          className={`mx-auto max-w-[1220px] px-4 sm:px-6 ${
+            isCompactMobile ? "py-3" : "py-4"
+          }`}
+        >
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             {/* Brand & Store Name */}
             <div className="flex items-center gap-3">
@@ -553,8 +596,17 @@ export function PublicPharmacySite({
                   className="h-11 w-11 rounded-xl border border-slate-200 object-cover"
                 />
               ) : (
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#9AE655] text-[#0E280A] shadow-sm">
-                  <div className="flex h-6 w-6 items-center justify-center rounded-md border-2 border-[#0E280A]">
+                <div
+                  style={{
+                    backgroundColor: palette.heroFrom,
+                    color: palette.heroText,
+                  }}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl shadow-sm"
+                >
+                  <div
+                    style={{ borderColor: palette.heroText }}
+                    className="flex h-6 w-6 items-center justify-center rounded-md border-2"
+                  >
                     <Plus className="h-4 w-4 stroke-[3]" />
                   </div>
                 </div>
@@ -586,7 +638,11 @@ export function PublicPharmacySite({
                   <button
                     type="submit"
                     aria-label="Search stock"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#9AE655] text-[#0E280A]"
+                    style={{
+                      backgroundColor: palette.heroFrom,
+                      color: palette.heroText,
+                    }}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
                   >
                     <Search className="h-4 w-4 stroke-[2.5]" />
                   </button>
@@ -666,7 +722,10 @@ export function PublicPharmacySite({
                 onClick={() => setLang(lang === "en" ? "hi" : "en")}
                 className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
               >
-                <Languages className="h-3.5 w-3.5 text-[#143310]" />
+                <Languages
+                  className="h-3.5 w-3.5"
+                  style={{ color: palette.darkAccent }}
+                />
                 {lang === "en" ? "हिन्दी" : "English"}
               </button>
             </div>
@@ -674,40 +733,88 @@ export function PublicPharmacySite({
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1220px] space-y-10 px-4 py-6 sm:px-6">
+      <main
+        className={`mx-auto max-w-[1220px] px-4 sm:px-6 ${
+          isCompactMobile ? "space-y-6 py-4" : "space-y-10 py-6"
+        }`}
+      >
         {/* HERO BANNER */}
-        <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#A7EC68] via-[#97E452] to-[#84D83B] p-6 shadow-sm sm:p-10">
+        <section
+          style={{
+            background: `linear-gradient(135deg, ${palette.heroFrom}, ${palette.heroTo})`,
+          }}
+          className={`relative overflow-hidden shadow-sm ${
+            isCompactMobile
+              ? "rounded-2xl p-4 sm:p-6"
+              : "rounded-[28px] p-6 sm:p-10"
+          }`}
+        >
           {/* Decorative soft circles matching reference */}
           <div className="pointer-events-none absolute -bottom-24 left-1/3 h-72 w-72 rounded-full bg-white/15" />
           <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-white/15" />
 
-          <div className="relative grid items-center gap-8 lg:grid-cols-12">
+          <div
+            className={`relative grid items-center ${
+              isCompactMobile ? "gap-4 lg:grid-cols-12" : "gap-8 lg:grid-cols-12"
+            }`}
+          >
             {/* Left Copy */}
             <div className="lg:col-span-7">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#143310]/10 px-3.5 py-1.5 text-xs font-bold text-[#143310]">
+              <span
+                style={{ color: palette.heroText }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-black/10 px-3.5 py-1.5 text-xs font-bold"
+              >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 {t.heroPill}
               </span>
 
-              <h2 className="mt-5 text-5xl font-black tracking-tight text-[#0D2709] sm:text-6xl">
+              <h2
+                style={{ color: palette.heroText }}
+                className={`font-black tracking-tight ${
+                  isCompactMobile
+                    ? "mt-3 text-2xl sm:text-4xl"
+                    : "mt-5 text-5xl sm:text-6xl"
+                }`}
+              >
                 {t.heroTitleRetail}
               </h2>
               {isHospital && (
-                <p className="mt-1.5 inline-block rounded-full bg-[#143310] px-3 py-0.5 text-xs font-bold text-[#A7EC68]">
+                <p
+                  style={{
+                    backgroundColor: palette.darkAccent,
+                    color: palette.heroFrom,
+                  }}
+                  className="mt-1.5 inline-block rounded-full px-3 py-0.5 text-xs font-bold"
+                >
                   {t.heroTitleHospital} • PTR / PTC / MRP Disclosed
                 </p>
               )}
 
-              <p className="mt-4 max-w-xl text-sm leading-relaxed font-medium text-[#183B12] sm:text-base">
+              <p
+                style={{ color: palette.heroText, opacity: 0.9 }}
+                className={`max-w-xl font-medium leading-relaxed ${
+                  isCompactMobile ? "mt-2 text-xs sm:text-sm" : "mt-4 text-sm sm:text-base"
+                }`}
+              >
                 {t.heroDesc}
               </p>
 
-              <div className="mt-7 flex flex-wrap gap-3">
-                <span className="inline-flex items-center gap-2 rounded-full bg-[#143310]/15 px-4 py-2 text-xs font-bold text-[#0E280A]">
+              <div
+                className={`flex flex-wrap gap-2.5 ${
+                  isCompactMobile ? "mt-4" : "mt-7"
+                }`}
+              >
+                <span
+                  style={{ color: palette.heroText }}
+                  className="inline-flex items-center gap-2 rounded-full bg-black/10 px-4 py-2 text-xs font-bold"
+                >
                   <LockOpen className="h-3.5 w-3.5" />
                   {t.noLoginBadge}
                 </span>
-                <span className="inline-flex items-center gap-2 rounded-full bg-[#143310]/15 px-4 py-2 text-xs font-bold text-[#0E280A]">
+                <span
+                  style={{ color: palette.heroText }}
+                  className="inline-flex items-center gap-2 rounded-full bg-black/10 px-4 py-2 text-xs font-bold"
+                >
                   <CalendarCheck2 className="h-3.5 w-3.5" />
                   {t.verifiedStockBadge} • {updatedDateStr}
                 </span>
@@ -828,7 +935,12 @@ export function PublicPharmacySite({
                                     : "image",
                                 });
                               }}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#F0FDF4] px-2.5 py-0.5 text-[11px] font-bold text-[#15803D] ring-1 ring-[#BBF7D0] hover:bg-[#DCFCE7]"
+                              style={{
+                                backgroundColor: palette.softBg,
+                                color: palette.badgeText,
+                                borderColor: palette.softBorder,
+                              }}
+                              className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition hover:opacity-85"
                             >
                               <FileText className="h-3 w-3" />
                               {t.uppcCert}
@@ -851,9 +963,14 @@ export function PublicPharmacySite({
                         key={ph._id || idx}
                         type="button"
                         onClick={() => setPharmacistIdx(idx)}
+                        style={
+                          pharmacistIdx === idx
+                            ? { backgroundColor: palette.darkAccent, color: "#ffffff" }
+                            : undefined
+                        }
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                           pharmacistIdx === idx
-                            ? "bg-[#143310] text-white"
+                            ? ""
                             : "bg-slate-100 text-slate-600"
                         }`}
                       >
@@ -866,7 +983,8 @@ export function PublicPharmacySite({
                 <div className="mt-5 flex gap-2.5">
                   <a
                     href="#licences"
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#143310] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#1e4a18]"
+                    style={{ backgroundColor: palette.darkAccent }}
+                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white transition hover:opacity-90"
                   >
                     <FileBadge2 className="h-4 w-4" />
                     {t.viewLicences}
@@ -1003,9 +1121,14 @@ export function PublicPharmacySite({
             <button
               type="button"
               onClick={() => handleCategoryChange("ALL")}
+              style={
+                selectedCategory === "ALL"
+                  ? { backgroundColor: palette.darkAccent, color: "#ffffff" }
+                  : undefined
+              }
               className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                 selectedCategory === "ALL"
-                  ? "bg-[#143310] text-white"
+                  ? ""
                   : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
               }`}
             >
@@ -1016,9 +1139,14 @@ export function PublicPharmacySite({
                 key={cat}
                 type="button"
                 onClick={() => handleCategoryChange(cat)}
+                style={
+                  selectedCategory === cat
+                    ? { backgroundColor: palette.darkAccent, color: "#ffffff" }
+                    : undefined
+                }
                 className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                   selectedCategory === cat
-                    ? "bg-[#143310] text-white"
+                    ? ""
                     : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                 }`}
               >
@@ -1047,6 +1175,52 @@ export function PublicPharmacySite({
           ) : displayedMedicines.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 py-14 text-center text-sm text-slate-500">
               {t.noMeds}
+            </div>
+          ) : viewMode === "grid" && isCompactMobile ? (
+            /* COMPACT MOBILE QR-SCANNER LIST LAYOUT */
+            <div className="grid gap-2.5 md:grid-cols-2">
+              {displayedMedicines.map((med) => (
+                <article
+                  key={med._id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedMedicine(med)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedMedicine(med);
+                    }
+                  }}
+                  className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200/85 bg-[#F8FAFC] px-3.5 py-2.5 transition hover:bg-white hover:shadow-sm"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <h3 className="truncate text-sm font-extrabold text-slate-900">
+                        {med.brandName}
+                      </h3>
+                      {statusPill(med.stockStatus)}
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                      {med.genericSalt || med.manufacturer || pharmacy.name}
+                      {med.packSize ? ` • ${med.packSize}` : ""}
+                    </p>
+                    {isHospital && (
+                      <p className="mt-0.5 font-mono text-[10px] font-semibold text-blue-800">
+                        {t.ptr}: {med.ptr !== null ? `₹${med.ptr.toFixed(2)}` : "—"} •{" "}
+                        {t.ptc}: {med.ptc !== null ? `₹${med.ptc.toFixed(2)}` : "—"}
+                      </p>
+                    )}
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-[10px] font-medium text-slate-400">
+                      {t.mrp}
+                    </p>
+                    <p className="font-mono text-sm font-black text-slate-900">
+                      {med.mrp !== null ? `₹${med.mrp.toFixed(2)}` : "—"}
+                    </p>
+                  </div>
+                </article>
+              ))}
             </div>
           ) : viewMode === "grid" ? (
             /* GRID CARDS VIEW (Reference.png Layout) */
@@ -1239,9 +1413,14 @@ export function PublicPharmacySite({
                           type="button"
                           disabled={loadingPage}
                           onClick={() => handlePageChange(p)}
+                          style={
+                            p === safePage
+                              ? { backgroundColor: palette.darkAccent, color: "#ffffff" }
+                              : undefined
+                          }
                           className={`h-8 min-w-8 rounded-full px-2.5 text-xs font-bold transition ${
                             p === safePage
-                              ? "bg-[#143310] text-white"
+                              ? ""
                               : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                           }`}
                         >
@@ -1429,7 +1608,8 @@ export function PublicPharmacySite({
                       setPdfLoading(doc.fileType === "pdf");
                       setActiveDoc(doc);
                     }}
-                    className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#143310] px-3 py-2 text-xs font-bold text-white hover:bg-[#1e4a18]"
+                    style={{ backgroundColor: palette.darkAccent }}
+                    className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-white transition hover:opacity-90"
                   >
                     <FileText className="h-3.5 w-3.5" />
                     {t.viewDocument}
@@ -1452,7 +1632,8 @@ export function PublicPharmacySite({
                 href="https://fsdaup.gov.in"
                 target="_blank"
                 rel="noreferrer"
-                className="font-bold text-[#15803D] underline"
+                style={{ color: palette.badgeText }}
+                className="font-bold underline"
               >
                 fsdaup.gov.in
               </a>
@@ -1481,10 +1662,21 @@ export function PublicPharmacySite({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
           >
-            <div className="print:hidden flex items-center justify-between bg-gradient-to-r from-[#A7EC68] to-[#8CE046] px-4 py-2.5">
+            <div
+              style={{
+                background: `linear-gradient(to right, ${palette.heroFrom}, ${palette.heroTo})`,
+              }}
+              className="print:hidden flex items-center justify-between px-4 py-2.5"
+            >
               <div className="flex items-center gap-2">
-                <QrCode className="h-4 w-4 text-[#0D2709]" />
-                <h3 className="text-sm font-extrabold text-[#0D2709]">
+                <QrCode
+                  className="h-4 w-4"
+                  style={{ color: palette.heroText }}
+                />
+                <h3
+                  style={{ color: palette.heroText }}
+                  className="text-sm font-extrabold"
+                >
                   Counter QR Standee
                 </h3>
               </div>
@@ -1492,7 +1684,8 @@ export function PublicPharmacySite({
                 type="button"
                 aria-label="Close QR standee"
                 onClick={() => setQrModalOpen(false)}
-                className="rounded-full bg-white/80 p-1 text-[#0E280A] hover:bg-white"
+                style={{ color: palette.darkAccent }}
+                className="rounded-full bg-white/80 p-1 hover:bg-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -1518,12 +1711,23 @@ export function PublicPharmacySite({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-[#A7EC68] to-[#8CE046] px-4 py-3">
+            <div
+              style={{
+                background: `linear-gradient(to right, ${palette.heroFrom}, ${palette.heroTo})`,
+              }}
+              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+            >
               <div className="min-w-0">
-                <span className="rounded-full bg-[#143310]/12 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#0E280A]">
+                <span
+                  style={{ color: palette.heroText }}
+                  className="rounded-full bg-black/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                >
                   {activeDoc.category}
                 </span>
-                <h3 className="mt-1 truncate text-sm font-extrabold text-[#0D2709] sm:text-base">
+                <h3
+                  style={{ color: palette.heroText }}
+                  className="mt-1 truncate text-sm font-extrabold sm:text-base"
+                >
                   {activeDoc.title}
                 </h3>
               </div>
@@ -1533,7 +1737,8 @@ export function PublicPharmacySite({
                   href={toViewableDocumentUrl(activeDoc.fileUrl, true)}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#143310] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#1e4a18]"
+                  style={{ backgroundColor: palette.darkAccent }}
+                  className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold text-white transition hover:opacity-90"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   {t.openNewTab}
@@ -1542,7 +1747,8 @@ export function PublicPharmacySite({
                   type="button"
                   aria-label="Close document viewer"
                   onClick={() => setActiveDoc(null)}
-                  className="rounded-full bg-white/80 p-1.5 text-[#0E280A] hover:bg-white"
+                  style={{ color: palette.darkAccent }}
+                  className="rounded-full bg-white/80 p-1.5 hover:bg-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -1590,11 +1796,19 @@ export function PublicPharmacySite({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
           >
-            {/* Compact Lime-Green Header matching website theme */}
-            <div className="bg-gradient-to-r from-[#A7EC68] to-[#8CE046] px-4 py-3">
+            {/* Compact Theme Header matching website palette */}
+            <div
+              style={{
+                background: `linear-gradient(to right, ${palette.heroFrom}, ${palette.heroTo})`,
+              }}
+              className="px-4 py-3"
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full bg-[#143310]/12 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#0E280A]">
+                  <span
+                    style={{ color: palette.heroText }}
+                    className="rounded-full bg-black/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                  >
                     {selectedMedicine.category || "General"}
                   </span>
                   {statusPill(selectedMedicine.stockStatus)}
@@ -1603,16 +1817,23 @@ export function PublicPharmacySite({
                   type="button"
                   aria-label="Close medicine details"
                   onClick={() => setSelectedMedicine(null)}
-                  className="rounded-full bg-white/80 p-1 text-[#0E280A] hover:bg-white"
+                  style={{ color: palette.darkAccent }}
+                  className="rounded-full bg-white/80 p-1 hover:bg-white"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
 
-              <h3 className="mt-2 text-lg font-extrabold leading-tight text-[#0D2709]">
+              <h3
+                style={{ color: palette.heroText }}
+                className="mt-2 text-lg font-extrabold leading-tight"
+              >
                 {selectedMedicine.brandName}
               </h3>
-              <p className="text-[11px] font-medium text-[#183B12]">
+              <p
+                style={{ color: palette.heroText, opacity: 0.9 }}
+                className="text-[11px] font-medium"
+              >
                 {t.manufacturerLabel}:{" "}
                 <strong className="font-bold">
                   {selectedMedicine.manufacturer || pharmacy.name}
@@ -1622,11 +1843,23 @@ export function PublicPharmacySite({
 
             <div className="space-y-2.5 p-4">
               {/* Salt */}
-              <div className="rounded-xl border border-[#DCFCE7] bg-[#F7FEE7] px-3 py-2">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#15803D]">
+              <div
+                style={{
+                  borderColor: palette.softBorder,
+                  backgroundColor: palette.softBg,
+                }}
+                className="rounded-xl border px-3 py-2"
+              >
+                <p
+                  style={{ color: palette.badgeText }}
+                  className="text-[10px] font-bold uppercase tracking-wider"
+                >
                   {t.salt}
                 </p>
-                <p className="text-xs font-bold text-[#0E280A]">
+                <p
+                  style={{ color: palette.darkAccent }}
+                  className="text-xs font-bold"
+                >
                   {selectedMedicine.genericSalt || "—"}
                 </p>
               </div>
@@ -1688,27 +1921,43 @@ export function PublicPharmacySite({
 
               {/* Pricing Strip matching website theme */}
               <div
-                className={`grid gap-2 rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-2.5 ${
+                style={{
+                  borderColor: palette.softBorder,
+                  backgroundColor: palette.softBg,
+                }}
+                className={`grid gap-2 rounded-xl border px-3 py-2.5 ${
                   isHospital ? "grid-cols-3" : "grid-cols-1"
                 }`}
               >
                 {isHospital && (
                   <>
                     <div>
-                      <p className="text-[10px] font-bold uppercase text-[#15803D]">
+                      <p
+                        style={{ color: palette.badgeText }}
+                        className="text-[10px] font-bold uppercase"
+                      >
                         {t.ptr}
                       </p>
-                      <p className="font-mono text-sm font-extrabold text-[#143310]">
+                      <p
+                        style={{ color: palette.darkAccent }}
+                        className="font-mono text-sm font-extrabold"
+                      >
                         {selectedMedicine.ptr !== null
                           ? `₹${selectedMedicine.ptr.toFixed(2)}`
                           : "—"}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[10px] font-bold uppercase text-[#15803D]">
+                      <p
+                        style={{ color: palette.badgeText }}
+                        className="text-[10px] font-bold uppercase"
+                      >
                         {t.ptc}
                       </p>
-                      <p className="font-mono text-sm font-extrabold text-[#143310]">
+                      <p
+                        style={{ color: palette.darkAccent }}
+                        className="font-mono text-sm font-extrabold"
+                      >
                         {selectedMedicine.ptc !== null
                           ? `₹${selectedMedicine.ptc.toFixed(2)}`
                           : "—"}
@@ -1717,10 +1966,16 @@ export function PublicPharmacySite({
                   </>
                 )}
                 <div>
-                  <p className="text-[10px] font-bold uppercase text-[#15803D]">
+                  <p
+                    style={{ color: palette.badgeText }}
+                    className="text-[10px] font-bold uppercase"
+                  >
                     {t.mrp}
                   </p>
-                  <p className="font-mono text-base font-black text-[#0D2709]">
+                  <p
+                    style={{ color: palette.darkAccent }}
+                    className="font-mono text-base font-black"
+                  >
                     {selectedMedicine.mrp !== null
                       ? `₹${selectedMedicine.mrp.toFixed(2)}`
                       : "—"}
@@ -1729,7 +1984,10 @@ export function PublicPharmacySite({
               </div>
 
               <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-[10px] text-slate-500">
-                <span className="inline-flex items-center gap-1 font-semibold text-[#15803D]">
+                <span
+                  style={{ color: palette.badgeText }}
+                  className="inline-flex items-center gap-1 font-semibold"
+                >
                   <ShieldCheck className="h-3 w-3" />
                   {t.verifiedUnder}
                 </span>
@@ -1752,10 +2010,18 @@ export function PublicPharmacySite({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
           >
-            <div className="bg-gradient-to-r from-[#A7EC68] to-[#8CE046] px-4 py-3">
+            <div
+              style={{
+                background: `linear-gradient(to right, ${palette.heroFrom}, ${palette.heroTo})`,
+              }}
+              className="px-4 py-3"
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-[#143310]/12 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#0E280A]">
+                  <span
+                    style={{ color: palette.heroText }}
+                    className="rounded-full bg-black/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+                  >
                     {t.pharmacistHeader}
                   </span>
                   <span
@@ -1772,7 +2038,8 @@ export function PublicPharmacySite({
                   type="button"
                   aria-label="Close pharmacist details"
                   onClick={() => setSelectedPharmacist(null)}
-                  className="rounded-full bg-white/80 p-1 text-[#0E280A] hover:bg-white"
+                  style={{ color: palette.darkAccent }}
+                  className="rounded-full bg-white/80 p-1 hover:bg-white"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -1870,7 +2137,8 @@ export function PublicPharmacySite({
                       fileType: isPdf ? "pdf" : "image",
                     });
                   }}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#143310] px-4 py-2 text-xs font-bold text-white hover:bg-[#1e4a18]"
+                  style={{ backgroundColor: palette.darkAccent }}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white transition hover:opacity-90"
                 >
                   <FileText className="h-3.5 w-3.5" />
                   {t.uppcCert}
@@ -1878,7 +2146,10 @@ export function PublicPharmacySite({
               )}
 
               <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-[10px] text-slate-500">
-                <span className="inline-flex items-center gap-1 font-semibold text-[#15803D]">
+                <span
+                  style={{ color: palette.badgeText }}
+                  className="inline-flex items-center gap-1 font-semibold"
+                >
                   <ShieldCheck className="h-3 w-3" />
                   {t.verifiedUnder}
                 </span>

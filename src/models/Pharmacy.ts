@@ -68,6 +68,19 @@ const ComplianceDocumentSchema = new Schema(
   { _id: true }
 );
 
+const CustomPaletteSchema = new Schema(
+  {
+    heroFrom: { type: String, default: "#A7EC68" },
+    heroTo: { type: String, default: "#84D83B" },
+    heroText: { type: String, default: "#0D2709" },
+    darkAccent: { type: String, default: "#143310" },
+    softBg: { type: String, default: "#F7FEE7" },
+    softBorder: { type: String, default: "#BBF7D0" },
+    badgeText: { type: String, default: "#15803D" },
+  },
+  { _id: false }
+);
+
 const PharmacySchema = new Schema(
   {
     name: { type: String, required: true, trim: true },
@@ -92,7 +105,28 @@ const PharmacySchema = new Schema(
       required: true,
     },
     isActive: { type: Boolean, default: true },
-    themeColor: { type: String, default: "#0f766e" },
+    themeColor: { type: String, default: "#84D83B" },
+    themePreset: {
+      type: String,
+      enum: [
+        "lime",
+        "clinical-blue",
+        "emerald-care",
+        "royal-indigo",
+        "warm-amber",
+        "custom",
+      ],
+      default: "lime",
+    },
+    layoutVariant: {
+      type: String,
+      enum: ["modern-cards", "clinical-table", "compact-mobile"],
+      default: "modern-cards",
+    },
+    customPalette: {
+      type: CustomPaletteSchema,
+      default: null,
+    },
     logoUrl: { type: String, default: "" },
     tagline: { type: String, default: "" },
     proprietorName: { type: String, required: true, trim: true },
@@ -119,6 +153,20 @@ export type PharmacyDocument = InferSchemaType<typeof PharmacySchema> & {
   createdAt: Date;
   updatedAt: Date;
 };
+
+const existingPharmacyModel = mongoose.models.Pharmacy as
+  | Model<PharmacyDocument>
+  | undefined;
+
+// Re-register in dev/HMR if new schema paths were added to PharmacySchema
+if (
+  existingPharmacyModel &&
+  (!existingPharmacyModel.schema.path("themePreset") ||
+    !existingPharmacyModel.schema.path("layoutVariant") ||
+    !existingPharmacyModel.schema.path("customPalette"))
+) {
+  mongoose.deleteModel("Pharmacy");
+}
 
 export const Pharmacy: Model<PharmacyDocument> =
   (mongoose.models.Pharmacy as Model<PharmacyDocument>) ||

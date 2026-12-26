@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Eye, EyeOff, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 
 interface LoginFormProps {
   title?: string;
@@ -21,6 +22,7 @@ export function LoginForm({
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const toast = useToast();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,11 +37,14 @@ export function LoginForm({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Login failed.");
+        const err = data.error || "Login failed.";
+        setError(err);
+        toast.error(err);
         setLoading(false);
         return;
       }
 
+      toast.success("Signed in successfully!");
       const target = redirectTo
         ? redirectTo
         : data.user.role === "superadmin"
@@ -50,7 +55,9 @@ export function LoginForm({
 
       window.location.assign(target);
     } catch {
-      setError("Network error. Please try again.");
+      const err = "Network error. Please try again.";
+      setError(err);
+      toast.error(err);
       setLoading(false);
     }
   };

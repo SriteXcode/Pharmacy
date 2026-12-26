@@ -56,6 +56,8 @@ export default async function PreviewPharmacyDashboardPage({
       publicHref={`/p/${pharmacy.slug}`}
       isSuperAdmin={session?.role === "superadmin"}
       currentUserId={session?.userId || ""}
+      currentUserName={session?.name || ""}
+      currentUserEmail={session?.email || ""}
       currentUserRole={session?.role || "owner"}
       currentAccessLevel={session?.accessLevel || "admin"}
     />

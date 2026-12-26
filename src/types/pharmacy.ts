@@ -1,3 +1,9 @@
+import type {
+  LayoutVariantKey,
+  ThemePalette,
+  ThemePresetKey,
+} from "@/lib/theme-presets";
+
 export type StoreType = "retail" | "hospital";
 
 export interface LicenceItem {
@@ -59,6 +65,9 @@ export interface PharmacyDTO {
   storeType: StoreType;
   isActive: boolean;
   themeColor: string;
+  themePreset: ThemePresetKey;
+  layoutVariant: LayoutVariantKey;
+  customPalette?: ThemePalette | null;
   logoUrl: string;
   tagline: string;
   proprietorName: string;

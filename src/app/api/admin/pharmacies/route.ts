@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSession, hashPassword } from "@/lib/auth";
-import { Pharmacy } from "@/models/Pharmacy";
+import { Pharmacy, type PharmacyDocument } from "@/models/Pharmacy";
 import { User } from "@/models/User";
 import { Medicine } from "@/models/Medicine";
 import { getComplianceStatus, getPharmacyPublicUrl } from "@/lib/tenant";
+import { serializePharmacy } from "@/lib/serializers";
 
 export async function GET() {
   const session = await getSession();
@@ -13,7 +14,9 @@ export async function GET() {
   }
 
   await connectDB();
-  const pharmacies = await Pharmacy.find().sort({ createdAt: -1 }).lean();
+  const pharmacies = await Pharmacy.find()
+    .sort({ createdAt: -1 })
+    .lean<PharmacyDocument[]>();
   const medCounts = await Medicine.aggregate([
     { $group: { _id: "$pharmacyId", count: { $sum: 1 } } },
   ]);
@@ -22,8 +25,7 @@ export async function GET() {
   );
 
   const enriched = pharmacies.map((p) => ({
-    ...p,
-    _id: p._id.toString(),
+    ...serializePharmacy(p),
     medicineCount: countMap.get(p._id.toString()) ?? 0,
     compliance: getComplianceStatus(p.lastStockUpdatedAt),
     publicUrl: getPharmacyPublicUrl(p),
@@ -100,8 +102,11 @@ export async function POST(request: Request) {
       slug,
       ...(customDomain ? { customDomain } : {}),
       storeType,
+      themePreset: body.themePreset || (storeType === "hospital" ? "clinical-blue" : "lime"),
+      layoutVariant: body.layoutVariant || (storeType === "hospital" ? "clinical-table" : "modern-cards"),
+      ...(body.customPalette ? { customPalette: body.customPalette } : {}),
       themeColor:
-        body.themeColor || (storeType === "hospital" ? "#1d4ed8" : "#0f766e"),
+        body.themeColor || (storeType === "hospital" ? "#3B82F6" : "#84D83B"),
       proprietorName: String(body.proprietorName || "Proprietor").trim(),
       address: String(body.address || "Uttar Pradesh").trim(),
       district: String(body.district || "Lucknow").trim(),

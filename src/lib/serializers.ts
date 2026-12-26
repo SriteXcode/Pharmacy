@@ -19,7 +19,22 @@ export function serializePharmacy(doc: PharmacyDocument): PharmacyDTO {
     customDomain: doc.customDomain || undefined,
     storeType: doc.storeType,
     isActive: doc.isActive,
-    themeColor: doc.themeColor || "#0f766e",
+    themeColor: doc.themeColor || "#84D83B",
+    themePreset:
+      (doc.themePreset as PharmacyDTO["themePreset"]) || "lime",
+    layoutVariant:
+      (doc.layoutVariant as PharmacyDTO["layoutVariant"]) || "modern-cards",
+    customPalette: doc.customPalette
+      ? {
+          heroFrom: doc.customPalette.heroFrom || "#A7EC68",
+          heroTo: doc.customPalette.heroTo || "#84D83B",
+          heroText: doc.customPalette.heroText || "#0D2709",
+          darkAccent: doc.customPalette.darkAccent || "#143310",
+          softBg: doc.customPalette.softBg || "#F7FEE7",
+          softBorder: doc.customPalette.softBorder || "#BBF7D0",
+          badgeText: doc.customPalette.badgeText || "#15803D",
+        }
+      : null,
     logoUrl: normalizeDisplayImageUrl(doc.logoUrl || ""),
     tagline: doc.tagline || "",
     proprietorName: doc.proprietorName,

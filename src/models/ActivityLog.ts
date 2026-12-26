@@ -44,6 +44,20 @@ export type ActivityLogDocument = InferSchemaType<typeof ActivityLogSchema> & {
   createdAt: Date;
 };
 
+const existingActivityLogModel = mongoose.models.ActivityLog as
+  | Model<ActivityLogDocument>
+  | undefined;
+
+const categoryEnumValues = (
+  existingActivityLogModel?.schema.path("category") as
+    | { enumValues?: string[] }
+    | undefined
+)?.enumValues;
+
+if (existingActivityLogModel && !categoryEnumValues?.includes("users")) {
+  mongoose.deleteModel("ActivityLog");
+}
+
 export const ActivityLog: Model<ActivityLogDocument> =
   (mongoose.models.ActivityLog as Model<ActivityLogDocument>) ||
   mongoose.model<ActivityLogDocument>("ActivityLog", ActivityLogSchema);

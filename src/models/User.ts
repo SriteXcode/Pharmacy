@@ -46,6 +46,26 @@ export type UserDocument = InferSchemaType<typeof UserSchema> & {
   createdAt: Date;
 };
 
+const existingUserModel = mongoose.models.User as
+  | Model<UserDocument>
+  | undefined;
+
+const roleEnumValues = (
+  existingUserModel?.schema.path("role") as
+    | { enumValues?: string[] }
+    | undefined
+)?.enumValues;
+
+if (
+  existingUserModel &&
+  (!existingUserModel.schema.path("accessLevel") ||
+    !existingUserModel.schema.path("isActive") ||
+    !existingUserModel.schema.path("createdBy") ||
+    !roleEnumValues?.includes("staff"))
+) {
+  mongoose.deleteModel("User");
+}
+
 export const User: Model<UserDocument> =
   (mongoose.models.User as Model<UserDocument>) ||
   mongoose.model<UserDocument>("User", UserSchema);

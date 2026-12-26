@@ -29,8 +29,11 @@ import {
   Trash2,
   Upload,
   UserCheck,
+  UserCircle2,
   Users,
+  Lock,
 } from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
 import type {
   ActivityLogDTO,
   ComplianceDocCategory,
@@ -46,6 +49,11 @@ import type {
 import { UP_DISTRICTS } from "@/lib/up-districts";
 import { computeFreshness, formatIstDateTime } from "@/lib/date-format";
 import { toViewableDocumentUrl } from "@/lib/media-url";
+import {
+  LAYOUT_VARIANTS,
+  resolvePharmacyPalette,
+  THEME_PRESETS,
+} from "@/lib/theme-presets";
 import { CloudinaryUploadButton } from "@/components/CloudinaryUploadButton";
 
 const QrStandeeGenerator = dynamic(
@@ -88,11 +96,20 @@ interface PharmacyDashboardProps {
   publicHref: string;
   isSuperAdmin: boolean;
   currentUserId?: string;
+  currentUserName?: string;
+  currentUserEmail?: string;
   currentUserRole?: "superadmin" | "owner" | "staff";
   currentAccessLevel?: "admin" | "stock_only";
 }
 
-type TabKey = "stock" | "profile" | "qr" | "reminders" | "users" | "activity";
+type TabKey =
+  | "stock"
+  | "profile"
+  | "qr"
+  | "reminders"
+  | "users"
+  | "activity"
+  | "account";
 
 interface ParsedRow {
   brandName: string;
@@ -185,6 +202,8 @@ export function PharmacyDashboard({
   publicHref,
   isSuperAdmin,
   currentUserId = "",
+  currentUserName = "",
+  currentUserEmail = "",
   currentUserRole = "owner",
   currentAccessLevel = "admin",
 }: PharmacyDashboardProps) {
@@ -192,6 +211,33 @@ export function PharmacyDashboard({
     currentUserRole === "superadmin" || currentUserRole === "owner";
   const canEditProfile =
     currentUserRole === "superadmin" || currentAccessLevel !== "stock_only";
+
+  const roleTitle =
+    currentUserRole === "superadmin"
+      ? "Platform Super-Admin"
+      : currentUserRole === "owner"
+        ? "Store Admin (Owner)"
+        : currentAccessLevel === "stock_only"
+          ? "Store Staff (Stock & QR Only)"
+          : "Store Staff (Full Store)";
+
+  const roleScopeDescription =
+    currentUserRole === "superadmin"
+      ? "Full platform & store access (all tabs, themes, and team access)"
+      : currentUserRole === "owner"
+        ? "Full store control including team user management"
+        : currentAccessLevel === "stock_only"
+          ? "Restricted to Weekly Stock updates, QR Standee, and Activity Log"
+          : "Full store operations (Stock, Licences, Pharmacist, Docs, Reminders); cannot manage Team Access";
+
+  const roleBadgeStyle =
+    currentUserRole === "superadmin"
+      ? "bg-purple-50 text-purple-800 ring-purple-200"
+      : currentUserRole === "owner"
+        ? "bg-teal-50 text-teal-800 ring-teal-200"
+        : currentAccessLevel === "stock_only"
+          ? "bg-amber-50 text-amber-800 ring-amber-200"
+          : "bg-blue-50 text-blue-800 ring-blue-200";
 
   const router = useRouter();
   const [tab, setTab] = useState<TabKey>("stock");
@@ -210,6 +256,7 @@ export function PharmacyDashboard({
   const [storeUsers, setStoreUsers] = useState<StoreUserDTO[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [addingUser, setAddingUser] = useState(false);
+  const [userFormError, setUserFormError] = useState("");
   const [showNewUserPassword, setShowNewUserPassword] = useState(false);
   const [newUserForm, setNewUserForm] = useState({
     name: "",
@@ -220,7 +267,22 @@ export function PharmacyDashboard({
   });
 
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState("");
+  const [accountName, setAccountName] = useState(currentUserName);
+  const [currentPasswordInput, setCurrentPasswordInput] = useState("");
+  const [newPasswordInput, setNewPasswordInput] = useState("");
+  const [savingAccount, setSavingAccount] = useState(false);
+  const [toast, setInlineToast] = useState("");
+  const globalToast = useToast();
+
+  const setToast = (msg: string) => {
+    setInlineToast(msg);
+    if (!msg) return;
+    if (/fail|error|could not|already|denied|missing|invalid/i.test(msg)) {
+      globalToast.error(msg);
+    } else {
+      globalToast.success(msg);
+    }
+  };
 
   const fetchStoreUsers = async () => {
     if (!canManageUsers) return;
@@ -230,7 +292,12 @@ export function PharmacyDashboard({
       if (res.ok) {
         const data = await res.json();
         setStoreUsers(data.users || []);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setToast(data.error || "Could not load store users.");
       }
+    } catch {
+      setToast("Network error while loading store users.");
     } finally {
       setLoadingUsers(false);
     }
@@ -239,6 +306,7 @@ export function PharmacyDashboard({
   const handleAddStoreUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddingUser(true);
+    setUserFormError("");
     setToast("");
     try {
       const res = await fetch(`/api/pharmacies/${pharmacy._id}/users`, {
@@ -246,9 +314,11 @@ export function PharmacyDashboard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(newUserForm),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setToast(data.error || "Failed to add user.");
+        const err = data.error || `Failed to add user (status ${res.status}).`;
+        setUserFormError(err);
+        setToast(err);
         return;
       }
       setStoreUsers((prev) => [data.user, ...prev]);
@@ -260,6 +330,10 @@ export function PharmacyDashboard({
         accessLevel: "admin",
       });
       setToast(`Added store access for ${data.user.email}`);
+    } catch {
+      const err = "Network error while adding store user.";
+      setUserFormError(err);
+      setToast(err);
     } finally {
       setAddingUser(false);
     }
@@ -271,40 +345,48 @@ export function PharmacyDashboard({
     successMsg: string
   ) => {
     setToast("");
-    const res = await fetch(
-      `/api/pharmacies/${pharmacy._id}/users/${userId}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+    try {
+      const res = await fetch(
+        `/api/pharmacies/${pharmacy._id}/users/${userId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast(data.error || "Could not update user access.");
+        return;
       }
-    );
-    const data = await res.json();
-    if (!res.ok) {
-      setToast(data.error || "Could not update user access.");
-      return;
+      setStoreUsers((prev) =>
+        prev.map((u) => (u._id === userId ? data.user : u))
+      );
+      setToast(successMsg);
+    } catch {
+      setToast("Network error while updating user access.");
     }
-    setStoreUsers((prev) =>
-      prev.map((u) => (u._id === userId ? data.user : u))
-    );
-    setToast(successMsg);
   };
 
   const handleRemoveStoreUser = async (user: StoreUserDTO) => {
     if (!window.confirm(`Remove dashboard access for ${user.name} (${user.email})?`)) {
       return;
     }
-    const res = await fetch(
-      `/api/pharmacies/${pharmacy._id}/users/${user._id}`,
-      { method: "DELETE" }
-    );
-    const data = await res.json();
-    if (!res.ok) {
-      setToast(data.error || "Failed to remove user.");
-      return;
+    try {
+      const res = await fetch(
+        `/api/pharmacies/${pharmacy._id}/users/${user._id}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast(data.error || "Failed to remove user.");
+        return;
+      }
+      setStoreUsers((prev) => prev.filter((u) => u._id !== user._id));
+      setToast(`Removed access for ${user.email}.`);
+    } catch {
+      setToast("Network error while removing user.");
     }
-    setStoreUsers((prev) => prev.filter((u) => u._id !== user._id));
-    setToast(`Removed access for ${user.email}.`);
   };
 
   const fetchActivities = async (
@@ -330,6 +412,39 @@ export function PharmacyDashboard({
       }
     } finally {
       setLoadingActivity(false);
+    }
+  };
+
+  const handleSaveMyAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAccount(true);
+    setToast("");
+    try {
+      const res = await fetch("/api/auth/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: accountName,
+          currentPassword: currentPasswordInput || undefined,
+          newPassword: newPasswordInput || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setToast(data.error || "Could not update your profile.");
+        return;
+      }
+      if (data.user?.name) {
+        setAccountName(data.user.name);
+      }
+      setCurrentPasswordInput("");
+      setNewPasswordInput("");
+      setToast("Your profile settings have been updated.");
+      router.refresh();
+    } catch {
+      setToast("Network error while updating your profile.");
+    } finally {
+      setSavingAccount(false);
     }
   };
 
@@ -622,6 +737,9 @@ export function PharmacyDashboard({
         ...prev,
         lastStockUpdatedAt: data.lastStockUpdatedAt,
       }));
+      globalToast.success("Stock status updated.");
+    } else {
+      globalToast.error("Could not update stock status.");
     }
   };
 
@@ -655,6 +773,9 @@ export function PharmacyDashboard({
     );
     if (res.ok) {
       setMedicines((prev) => prev.filter((m) => m._id !== medId));
+      globalToast.info("Medicine deleted.");
+    } else {
+      globalToast.error("Failed to delete medicine.");
     }
   };
 
@@ -669,7 +790,6 @@ export function PharmacyDashboard({
         body: JSON.stringify({
           name: pharmacy.name,
           tagline: pharmacy.tagline,
-          themeColor: pharmacy.themeColor,
           logoUrl: pharmacy.logoUrl,
           proprietorName: pharmacy.proprietorName,
           address: pharmacy.address,
@@ -759,6 +879,29 @@ export function PharmacyDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTab("account")}
+              title="View your profile & role permissions"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-left transition hover:border-teal-300 hover:bg-teal-50/40"
+            >
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-[10px] font-extrabold text-white">
+                {(accountName || currentUserEmail || "U")
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </span>
+              <span className="leading-tight">
+                <span className="block text-xs font-bold text-slate-900">
+                  {accountName || currentUserEmail || "Logged-in User"}
+                </span>
+                <span
+                  className={`mt-0.5 inline-block rounded-full px-2 py-0.2 text-[10px] font-bold ring-1 ${roleBadgeStyle}`}
+                >
+                  {roleTitle}
+                </span>
+              </span>
+            </button>
+
             {isSuperAdmin && (
               <Link
                 href="/admin"
@@ -897,6 +1040,18 @@ export function PharmacyDashboard({
           >
             <History className="h-4 w-4" />
             Activity Log
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("account")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
+              tab === "account"
+                ? "bg-teal-700 text-white"
+                : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            <UserCircle2 className="h-4 w-4" />
+            My Profile
           </button>
         </div>
 
@@ -1505,20 +1660,43 @@ export function PharmacyDashboard({
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-600">
-                    Theme Accent Color
+                    Store Theme &amp; Layout (Managed by Support)
                   </label>
-                  <div className="mt-1 flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={pharmacy.themeColor || "#0f766e"}
-                      onChange={(e) =>
-                        setPharmacy({ ...pharmacy, themeColor: e.target.value })
-                      }
-                      className="h-9 w-12 cursor-pointer rounded border border-slate-300"
-                    />
-                    <span className="font-mono text-xs text-slate-600">
-                      {pharmacy.themeColor}
-                    </span>
+                  <div className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold">
+                        {pharmacy.themePreset === "custom"
+                          ? "Custom Brand Palette"
+                          : THEME_PRESETS[pharmacy.themePreset]?.label ||
+                            "Signature Lime & Forest"}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        {(() => {
+                          const pal = resolvePharmacyPalette(pharmacy);
+                          return (
+                            <>
+                              <span
+                                className="h-4 w-4 rounded-full border border-slate-300"
+                                style={{ backgroundColor: pal.heroFrom }}
+                              />
+                              <span
+                                className="h-4 w-4 rounded-full border border-slate-300"
+                                style={{ backgroundColor: pal.darkAccent }}
+                              />
+                            </>
+                          );
+                        })()}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Layout:{" "}
+                      <strong>
+                        {LAYOUT_VARIANTS.find(
+                          (l) => l.key === pharmacy.layoutVariant
+                        )?.label || "Modern Cards"}
+                      </strong>{" "}
+                      • Contact support to request a custom theme or layout.
+                    </p>
                   </div>
                 </div>
                 <div className="sm:col-span-2">
@@ -2364,6 +2542,40 @@ export function PharmacyDashboard({
                 </select>
               </div>
 
+              <div className="mt-4 grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 sm:grid-cols-3">
+                <div>
+                  <p className="font-bold text-teal-800">Store Admin (Owner)</p>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Full store access + can add, disable, reset passwords, or
+                    remove Team Access users.
+                  </p>
+                </div>
+                <div>
+                  <p className="font-bold text-blue-800">
+                    Store Staff — Full Store Access
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Can edit Stock, QR, Licences, Pharmacist, Documents,
+                    Reminders &amp; Fields, but cannot manage Team Access.
+                  </p>
+                </div>
+                <div>
+                  <p className="font-bold text-slate-800">
+                    Store Staff — Stock &amp; QR Only
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Can only update Weekly Stock, print QR Standee &amp; view
+                    Activity Log. Cannot edit Licences or Team.
+                  </p>
+                </div>
+              </div>
+
+              {userFormError && (
+                <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                  {userFormError}
+                </div>
+              )}
+
               <div className="mt-4 flex justify-end">
                 <button
                   type="submit"
@@ -2538,6 +2750,190 @@ export function PharmacyDashboard({
                 )}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* TAB 7: MY PROFILE & ROLE PERMISSIONS */}
+        {tab === "account" && (
+          <div className="grid gap-6 lg:grid-cols-12">
+            {/* Profile Summary & Permissions */}
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-3.5">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-lg font-black text-white">
+                    {(accountName || currentUserEmail || "U")
+                      .slice(0, 2)
+                      .toUpperCase()}
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-extrabold text-slate-900">
+                      {accountName || "Logged-in Account"}
+                    </h2>
+                    <p className="font-mono text-xs text-slate-500">
+                      {currentUserEmail || "Email unavailable"}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1 ${roleBadgeStyle}`}
+                      >
+                        {roleTitle}
+                      </span>
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                        Active Session
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Assigned Pharmacy
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold text-slate-900">
+                    {pharmacy.name}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {pharmacy.district}, UP •{" "}
+                    {isHospital ? "Hospital Mode" : "Retail Mode"}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Access Scope
+                  </p>
+                  <p className="mt-0.5 text-xs font-semibold leading-relaxed text-slate-800">
+                    {roleScopeDescription}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Your Role Permissions
+                </h3>
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  {[
+                    {
+                      label: "Weekly Medicine Stock & Excel Upload",
+                      allowed: true,
+                    },
+                    {
+                      label: "Print & Download Counter QR Standee",
+                      allowed: true,
+                    },
+                    {
+                      label: "View Store Activity Log",
+                      allowed: true,
+                    },
+                    {
+                      label: "Edit Licences, Pharmacist & Documents",
+                      allowed: canEditProfile,
+                    },
+                    {
+                      label: "Custom Medicine Columns & Reminders",
+                      allowed: canEditProfile,
+                    },
+                    {
+                      label: "Manage Team Access (Add/Remove Users)",
+                      allowed: canManageUsers,
+                    },
+                  ].map((perm) => (
+                    <div
+                      key={perm.label}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                        perm.allowed
+                          ? "border-emerald-200 bg-emerald-50/70 text-emerald-900"
+                          : "border-slate-200 bg-slate-50 text-slate-400"
+                      }`}
+                    >
+                      {perm.allowed ? (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                      ) : (
+                        <Lock className="h-4 w-4 shrink-0 text-slate-400" />
+                      )}
+                      <span>{perm.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Self Profile & Password Update */}
+            <form
+              onSubmit={handleSaveMyAccount}
+              className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
+            >
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Update My Profile &amp; Password
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Keep your display name and login password up to date.
+                </p>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700">
+                  Display Name
+                </label>
+                <input
+                  required
+                  value={accountName}
+                  onChange={(e) => setAccountName(e.target.value)}
+                  placeholder="Your Full Name"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700">
+                  Login Email (Read-only)
+                </label>
+                <input
+                  readOnly
+                  value={currentUserEmail}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 font-mono text-xs text-slate-600"
+                />
+              </div>
+
+              <div className="border-t border-slate-100 pt-3">
+                <p className="text-xs font-bold text-slate-800">
+                  Change Password (Optional)
+                </p>
+                <div className="mt-2 space-y-2.5">
+                  <input
+                    type="password"
+                    value={currentPasswordInput}
+                    onChange={(e) => setCurrentPasswordInput(e.target.value)}
+                    placeholder="Current password"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="password"
+                    minLength={6}
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    placeholder="New password (min 6 chars)"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingAccount}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {savingAccount ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                Save My Profile
+              </button>
+            </form>
           </div>
         )}
       </main>

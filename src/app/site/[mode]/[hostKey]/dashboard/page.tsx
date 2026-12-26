@@ -60,6 +60,8 @@ export default async function TenantDashboardPage({
       publicHref="/"
       isSuperAdmin={session?.role === "superadmin"}
       currentUserId={session?.userId || ""}
+      currentUserName={session?.name || ""}
+      currentUserEmail={session?.email || ""}
       currentUserRole={session?.role || "owner"}
       currentAccessLevel={session?.accessLevel || "admin"}
     />

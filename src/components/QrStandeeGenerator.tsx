@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Download, Printer, QrCode, ShieldCheck } from "lucide-react";
 import type { PharmacyDTO } from "@/types/pharmacy";
+import { resolvePharmacyPalette } from "@/lib/theme-presets";
+import { useToast } from "@/components/ToastProvider";
 
 interface QrStandeeGeneratorProps {
   pharmacy: PharmacyDTO;
@@ -20,17 +22,19 @@ export function QrStandeeGenerator({
 }: QrStandeeGeneratorProps) {
   const [targetUrl, setTargetUrl] = useState(officialUrl);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const palette = resolvePharmacyPalette(pharmacy);
+  const toast = useToast();
 
   useEffect(() => {
     QRCode.toDataURL(targetUrl, {
       width: 480,
       margin: 2,
       errorCorrectionLevel: "H",
-      color: { dark: "#0D2709", light: "#ffffff" },
+      color: { dark: palette.darkAccent, light: "#ffffff" },
     })
       .then(setQrDataUrl)
       .catch(() => setQrDataUrl(""));
-  }, [targetUrl]);
+  }, [targetUrl, palette.darkAccent]);
 
   const handleDownloadPng = () => {
     if (!qrDataUrl) return;
@@ -38,6 +42,7 @@ export function QrStandeeGenerator({
     a.href = qrDataUrl;
     a.download = `${pharmacy.slug}-fsda-qr.png`;
     a.click();
+    toast.success("QR standee image downloaded.");
   };
 
   return (
@@ -46,7 +51,7 @@ export function QrStandeeGenerator({
         <div className="print:hidden flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <QrCode className="h-5 w-5 text-[#15803D]" />
+              <QrCode className="h-5 w-5" style={{ color: palette.badgeText }} />
               Billing Counter QR Standee Generator
             </h3>
             <p className="mt-1 text-xs text-slate-600">
@@ -58,9 +63,18 @@ export function QrStandeeGenerator({
                 <button
                   type="button"
                   onClick={() => setTargetUrl(officialUrl)}
+                  style={
+                    targetUrl === officialUrl
+                      ? {
+                          borderColor: palette.darkAccent,
+                          backgroundColor: palette.softBg,
+                          color: palette.darkAccent,
+                        }
+                      : undefined
+                  }
                   className={`rounded-full border px-3 py-1 text-xs font-semibold ${
                     targetUrl === officialUrl
-                      ? "border-[#143310] bg-[#F0FDF4] text-[#143310]"
+                      ? ""
                       : "border-slate-200 text-slate-600"
                   }`}
                 >
@@ -69,9 +83,18 @@ export function QrStandeeGenerator({
                 <button
                   type="button"
                   onClick={() => setTargetUrl(previewUrl)}
+                  style={
+                    targetUrl === previewUrl
+                      ? {
+                          borderColor: palette.darkAccent,
+                          backgroundColor: palette.softBg,
+                          color: palette.darkAccent,
+                        }
+                      : undefined
+                  }
                   className={`rounded-full border px-3 py-1 text-xs font-semibold ${
                     targetUrl === previewUrl
-                      ? "border-[#143310] bg-[#F0FDF4] text-[#143310]"
+                      ? ""
                       : "border-slate-200 text-slate-600"
                   }`}
                 >
@@ -94,7 +117,8 @@ export function QrStandeeGenerator({
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#143310] px-4 py-2 text-xs font-bold text-white hover:bg-[#1e4a18]"
+              style={{ backgroundColor: palette.darkAccent }}
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white transition hover:opacity-90"
             >
               <Printer className="h-4 w-4" />
               Print / Save PDF
@@ -105,12 +129,19 @@ export function QrStandeeGenerator({
 
       {/* Printable A4/A5 Standee */}
       <div
-        className={`mx-auto rounded-2xl border-2 border-[#143310] bg-white text-center shadow-sm print:border-2 print:shadow-none ${
+        style={{ borderColor: palette.darkAccent }}
+        className={`mx-auto rounded-2xl border-2 bg-white text-center shadow-sm print:border-2 print:shadow-none ${
           compact ? "max-w-sm p-3" : "max-w-md p-6"
         }`}
       >
         {!compact && (
-          <div className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#A7EC68] to-[#8CE046] px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#0D2709]">
+          <div
+            style={{
+              background: `linear-gradient(to right, ${palette.heroFrom}, ${palette.heroTo})`,
+              color: palette.heroText,
+            }}
+            className="mx-auto inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider"
+          >
             <ShieldCheck className="h-3.5 w-3.5" />
             UP FSDA Verification QR
           </div>
@@ -140,7 +171,13 @@ export function QrStandeeGenerator({
 
         <div className={compact ? "my-2 flex justify-center" : "my-5 flex justify-center"}>
           {qrDataUrl ? (
-            <div className="rounded-xl border border-[#BBF7D0] bg-[#F7FEE7] p-1.5">
+            <div
+              style={{
+                borderColor: palette.softBorder,
+                backgroundColor: palette.softBg,
+              }}
+              className="rounded-xl border p-1.5"
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={qrDataUrl}
@@ -164,14 +201,24 @@ export function QrStandeeGenerator({
         </div>
 
         <div
-          className={`rounded-xl border border-[#DCFCE7] bg-[#F7FEE7] px-3 ${
+          style={{
+            borderColor: palette.softBorder,
+            backgroundColor: palette.softBg,
+          }}
+          className={`rounded-xl border px-3 ${
             compact ? "py-1.5" : "py-2"
           }`}
         >
-          <p className="text-[9px] font-bold uppercase tracking-wide text-[#15803D]">
+          <p
+            style={{ color: palette.badgeText }}
+            className="text-[9px] font-bold uppercase tracking-wide"
+          >
             Public URL (No Login Required)
           </p>
-          <p className="mt-0.5 break-all font-mono text-[11px] font-bold text-[#0D2709]">
+          <p
+            style={{ color: palette.heroText }}
+            className="mt-0.5 break-all font-mono text-[11px] font-bold"
+          >
             {targetUrl}
           </p>
         </div>
@@ -205,7 +252,8 @@ export function QrStandeeGenerator({
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#143310] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1e4a18]"
+              style={{ backgroundColor: palette.darkAccent }}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-white transition hover:opacity-90"
             >
               <Printer className="h-3.5 w-3.5" />
               Print Standee

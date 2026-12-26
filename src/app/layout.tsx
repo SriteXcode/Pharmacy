@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ToastProvider } from "@/components/ToastProvider";
 
 export const metadata: Metadata = {
   title: "UP FSDA Pharmacy Compliance Platform | Circular FSDA/OC/2026-27/3208",
@@ -24,7 +25,7 @@ export default function RootLayout({
         className="min-h-full bg-white font-sans text-slate-900"
         suppressHydrationWarning
       >
-        {children}
+        <ToastProvider>{children}</ToastProvider>
       </body>
     </html>
   );

@@ -29,91 +29,106 @@ export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
-  const session = await getSession();
-  if (!canManagePharmacyUsers(session, id)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const { id } = await context.params;
+    const session = await getSession();
+    if (!canManagePharmacyUsers(session, id)) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    await connectDB();
+    const users = await User.find({
+      pharmacyId: id,
+      role: { $in: ["owner", "staff"] },
+    })
+      .sort({ createdAt: -1 })
+      .lean<UserDocument[]>();
+
+    return NextResponse.json({
+      users: users.map(serializeStoreUser),
+    });
+  } catch (err) {
+    console.error("GET store users failed:", err);
+    return NextResponse.json(
+      { error: "Failed to load store users." },
+      { status: 500 }
+    );
   }
-
-  await connectDB();
-  const users = await User.find({
-    pharmacyId: id,
-    role: { $in: ["owner", "staff"] },
-  })
-    .sort({ createdAt: -1 })
-    .lean<UserDocument[]>();
-
-  return NextResponse.json({
-    users: users.map(serializeStoreUser),
-  });
 }
 
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
-  const session = await getSession();
-  if (!canManagePharmacyUsers(session, id)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  try {
+    const { id } = await context.params;
+    const session = await getSession();
+    if (!canManagePharmacyUsers(session, id)) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
-  const body = await request.json();
-  const name = String(body.name || "").trim();
-  const email = String(body.email || "").toLowerCase().trim();
-  const password = String(body.password || "");
-  const role = body.role === "owner" ? "owner" : "staff";
-  const accessLevel =
-    role === "owner"
-      ? "admin"
-      : body.accessLevel === "stock_only"
-        ? "stock_only"
-        : "admin";
+    const body = await request.json();
+    const name = String(body.name || "").trim();
+    const email = String(body.email || "").toLowerCase().trim();
+    const password = String(body.password || "");
+    const role = body.role === "owner" ? "owner" : "staff";
+    const accessLevel =
+      role === "owner"
+        ? "admin"
+        : body.accessLevel === "stock_only"
+          ? "stock_only"
+          : "admin";
 
-  if (!name || !email || password.length < 6) {
+    if (!name || !email || password.length < 6) {
+      return NextResponse.json(
+        { error: "Name, valid email, and password (min 6 chars) are required." },
+        { status: 400 }
+      );
+    }
+
+    await connectDB();
+    const pharmacy = await Pharmacy.findById(id).lean();
+    if (!pharmacy) {
+      return NextResponse.json({ error: "Pharmacy not found" }, { status: 404 });
+    }
+
+    const existing = await User.findOne({ email }).lean();
+    if (existing) {
+      return NextResponse.json(
+        { error: `An account with email "${email}" already exists.` },
+        { status: 409 }
+      );
+    }
+
+    const created = await User.create({
+      name,
+      email,
+      passwordHash: await hashPassword(password),
+      role,
+      accessLevel,
+      isActive: true,
+      createdBy: session?.email || "owner",
+      pharmacyId: id,
+    });
+
+    await recordActivity({
+      pharmacyId: id,
+      actorEmail: session?.email || "owner",
+      actorRole: session?.role === "superadmin" ? "superadmin" : "owner",
+      category: "users",
+      action: "USER_ADDED",
+      summary: `Added ${role === "owner" ? "Co-Admin (Owner)" : "Staff"} access for ${name} (${email}, ${accessLevel === "stock_only" ? "Stock & QR Only" : "Full Store Access"})`,
+      details: { userId: created._id.toString(), email, role, accessLevel },
+    });
+
     return NextResponse.json(
-      { error: "Name, valid email, and password (min 6 chars) are required." },
-      { status: 400 }
+      { user: serializeStoreUser(created.toObject() as UserDocument) },
+      { status: 201 }
     );
+  } catch (err) {
+    console.error("POST store user failed:", err);
+    const message =
+      err instanceof Error ? err.message : "Could not add store user.";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
-
-  await connectDB();
-  const pharmacy = await Pharmacy.findById(id).lean();
-  if (!pharmacy) {
-    return NextResponse.json({ error: "Pharmacy not found" }, { status: 404 });
-  }
-
-  const existing = await User.findOne({ email }).lean();
-  if (existing) {
-    return NextResponse.json(
-      { error: `An account with email "${email}" already exists.` },
-      { status: 409 }
-    );
-  }
-
-  const created = await User.create({
-    name,
-    email,
-    passwordHash: await hashPassword(password),
-    role,
-    accessLevel,
-    isActive: true,
-    createdBy: session?.email || "owner",
-    pharmacyId: id,
-  });
-
-  await recordActivity({
-    pharmacyId: id,
-    actorEmail: session?.email || "owner",
-    actorRole: session?.role === "superadmin" ? "superadmin" : "owner",
-    category: "users",
-    action: "USER_ADDED",
-    summary: `Added ${role === "owner" ? "Co-Admin (Owner)" : "Staff"} access for ${name} (${email}, ${accessLevel === "stock_only" ? "Stock & QR Only" : "Full Store Access"})`,
-    details: { userId: created._id.toString(), email, role, accessLevel },
-  });
-
-  return NextResponse.json(
-    { user: serializeStoreUser(created.toObject()) },
-    { status: 201 }
-  );
 }

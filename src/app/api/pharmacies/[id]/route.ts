@@ -63,7 +63,6 @@ export async function PATCH(
   const allowedFields = [
     "name",
     "tagline",
-    "themeColor",
     "logoUrl",
     "proprietorName",
     "address",
@@ -206,7 +205,6 @@ export async function PATCH(
   const profileKeys = [
     "name",
     "tagline",
-    "themeColor",
     "logoUrl",
     "proprietorName",
     "address",

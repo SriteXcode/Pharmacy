@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { getSession, hashPassword } from "@/lib/auth";
-import { Pharmacy } from "@/models/Pharmacy";
+import { Pharmacy, type PharmacyDocument } from "@/models/Pharmacy";
 import { User } from "@/models/User";
 import { Medicine } from "@/models/Medicine";
 import { PushSubscription } from "@/models/PushSubscription";
 import { StockUpdateLog } from "@/models/StockUpdateLog";
 import { recordActivity } from "@/lib/activity";
+import { serializePharmacy } from "@/lib/serializers";
 
 export async function PATCH(
   request: Request,
@@ -57,12 +58,47 @@ export async function PATCH(
   if (typeof body.themeColor === "string") {
     update.themeColor = body.themeColor;
   }
+  if (
+    typeof body.themePreset === "string" &&
+    [
+      "lime",
+      "clinical-blue",
+      "emerald-care",
+      "royal-indigo",
+      "warm-amber",
+      "custom",
+    ].includes(body.themePreset)
+  ) {
+    update.themePreset = body.themePreset;
+  }
+  if (
+    typeof body.layoutVariant === "string" &&
+    ["modern-cards", "clinical-table", "compact-mobile"].includes(
+      body.layoutVariant
+    )
+  ) {
+    update.layoutVariant = body.layoutVariant;
+  }
+  if (body.customPalette === null) {
+    update.customPalette = null;
+  } else if (body.customPalette && typeof body.customPalette === "object") {
+    const cp = body.customPalette as Record<string, unknown>;
+    update.customPalette = {
+      heroFrom: String(cp.heroFrom || "#A7EC68"),
+      heroTo: String(cp.heroTo || "#84D83B"),
+      heroText: String(cp.heroText || "#0D2709"),
+      darkAccent: String(cp.darkAccent || "#143310"),
+      softBg: String(cp.softBg || "#F7FEE7"),
+      softBorder: String(cp.softBorder || "#BBF7D0"),
+      badgeText: String(cp.badgeText || "#15803D"),
+    };
+  }
 
   const updated = await Pharmacy.findByIdAndUpdate(
     id,
     { $set: update },
     { new: true }
-  ).lean();
+  ).lean<PharmacyDocument>();
 
   if (!updated) {
     return NextResponse.json({ error: "Pharmacy not found" }, { status: 404 });
@@ -125,8 +161,29 @@ export async function PATCH(
     });
   }
 
+  const themeChanged =
+    (update.themePreset !== undefined && update.themePreset !== prev.themePreset) ||
+    (update.layoutVariant !== undefined &&
+      update.layoutVariant !== prev.layoutVariant) ||
+    update.customPalette !== undefined;
+
+  if (themeChanged) {
+    await recordActivity({
+      pharmacyId: id,
+      actorEmail: session.email,
+      actorRole: "superadmin",
+      category: "admin",
+      action: "THEME_LAYOUT_UPDATED",
+      summary: `Updated store theme (${updated.themePreset || "lime"}) / layout (${updated.layoutVariant || "modern-cards"})`,
+      details: {
+        themePreset: updated.themePreset,
+        layoutVariant: updated.layoutVariant,
+      },
+    });
+  }
+
   return NextResponse.json({
-    pharmacy: { ...updated, _id: updated._id.toString() },
+    pharmacy: serializePharmacy(updated),
   });
 }
 

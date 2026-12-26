@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2, Upload } from "lucide-react";
 import { normalizeDisplayImageUrl } from "@/lib/media-url";
+import { useToast } from "@/components/ToastProvider";
 
 interface CloudinaryUploadButtonProps {
   label: string;
@@ -19,6 +20,7 @@ export function CloudinaryUploadButton({
 }: CloudinaryUploadButtonProps) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const toast = useToast();
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -36,7 +38,9 @@ export function CloudinaryUploadButton({
       const signData = await signRes.json();
 
       if (!signRes.ok) {
-        setError(signData.error || "Cloudinary signing failed.");
+        const msg = signData.error || "Cloudinary signing failed.";
+        setError(msg);
+        toast.error(msg);
         return;
       }
 
@@ -55,7 +59,9 @@ export function CloudinaryUploadButton({
       const uploadData = await uploadRes.json();
 
       if (!uploadRes.ok || !uploadData.secure_url) {
-        setError(uploadData.error?.message || "Cloudinary upload failed.");
+        const msg = uploadData.error?.message || "Cloudinary upload failed.";
+        setError(msg);
+        toast.error(msg);
         return;
       }
 
@@ -68,9 +74,12 @@ export function CloudinaryUploadButton({
         ? uploadData.secure_url
         : normalizeDisplayImageUrl(uploadData.secure_url);
 
+      toast.success(isPdf ? "PDF uploaded successfully." : "Image uploaded successfully.");
       onUploaded(outUrl, isPdf ? "pdf" : "image");
     } catch {
-      setError("Network error while uploading file.");
+      const msg = "Network error while uploading file.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setUploading(false);
       e.target.value = "";
