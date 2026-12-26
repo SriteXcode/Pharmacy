@@ -13,6 +13,7 @@ import {
   Crown,
   ExternalLink,
   FileCheck2,
+  FileText,
   Globe,
   Languages,
   Loader2,
@@ -28,6 +29,7 @@ import {
   Star,
   Store,
   UserCheck,
+  X,
 } from "lucide-react";
 import { UP_DISTRICTS } from "@/lib/up-districts";
 import {
@@ -38,6 +40,10 @@ import {
 } from "@/lib/plans";
 import { useToast } from "@/components/ToastProvider";
 import { ScrollReveal } from "@/components/ScrollReveal";
+import {
+  OFFICIAL_ORDER_PDF_URL,
+  toViewableDocumentUrl,
+} from "@/lib/media-url";
 
 interface PlatformLandingPageProps {
   plans: PlanDTO[];
@@ -153,6 +159,7 @@ export function PlatformLandingPage({
   const toast = useToast();
   const [lang, setLang] = useState<"en" | "hi">("en");
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [orderPdfOpen, setOrderPdfOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedLead, setSubmittedLead] = useState<{
     storeName: string;
@@ -349,6 +356,14 @@ export function PlatformLandingPage({
                   Hospital Demo (PTR/PTC)
                   <ExternalLink className="h-3.5 w-3.5" />
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => setOrderPdfOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-full border border-[#143310]/25 bg-[#143310]/10 px-5 py-3 text-xs font-bold text-[#0D2709] hover:bg-[#143310]/15"
+                >
+                  <FileText className="h-4 w-4" />
+                  Official Order (PDF)
+                </button>
               </div>
             </div>
 
@@ -1112,6 +1127,14 @@ export function PlatformLandingPage({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 font-bold">
+            <button
+              type="button"
+              onClick={() => setOrderPdfOpen(true)}
+              className="inline-flex items-center gap-1 text-[#15803D] hover:underline"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Official Order (PDF)
+            </button>
             <Link href="/login" className="text-slate-700 hover:text-slate-950">
               Owner Login
             </Link>
@@ -1130,6 +1153,56 @@ export function PlatformLandingPage({
           </div>
         </div>
       </footer>
+
+      {/* OFFICIAL UP FSDA CIRCULAR PDF MODAL */}
+      {orderPdfOpen && (
+        <div
+          onClick={() => setOrderPdfOpen(false)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#0D2709]/60 p-3 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-[#A7EC68] to-[#8CE046] px-4 py-3">
+              <div>
+                <span className="rounded-full bg-[#143310]/12 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#0E280A]">
+                  Official Government Circular
+                </span>
+                <h3 className="mt-1 text-sm font-extrabold text-[#0D2709] sm:text-base">
+                  UP FSDA Circular / Pharmacy Order (PDF)
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={toViewableDocumentUrl(OFFICIAL_ORDER_PDF_URL, true)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#143310] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#1e4a18]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Open / Download PDF
+                </a>
+                <button
+                  type="button"
+                  aria-label="Close official PDF"
+                  onClick={() => setOrderPdfOpen(false)}
+                  className="rounded-full bg-white/85 p-1.5 text-[#0E280A] hover:bg-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="bg-slate-100 p-3">
+              <iframe
+                src={`${toViewableDocumentUrl(OFFICIAL_ORDER_PDF_URL)}#toolbar=1&navpanes=0&view=FitH`}
+                title="Official UP FSDA Pharmacy Order PDF"
+                className="h-[75vh] w-full rounded-xl border border-slate-200 bg-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

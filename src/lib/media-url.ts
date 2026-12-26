@@ -1,3 +1,7 @@
+export const OFFICIAL_ORDER_PDF_URL =
+  process.env.NEXT_PUBLIC_OFFICIAL_ORDER_PDF_URL ||
+  "https://res.cloudinary.com/dtjkpcuy9/image/upload/v1798314469/up-fsda-official/Pharmacy_Order.pdf";
+
 /**
  * Ensures Cloudinary image URLs (including iPhone .heic) are delivered with
  * browser-compatible format and quality (`f_auto,q_auto`).

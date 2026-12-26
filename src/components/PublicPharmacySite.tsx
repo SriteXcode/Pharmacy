@@ -28,6 +28,7 @@ import type { MedicineDTO, PharmacistItem, PharmacyDTO } from "@/types/pharmacy"
 import { formatIstShortDate } from "@/lib/date-format";
 import {
   normalizeDisplayImageUrl,
+  OFFICIAL_ORDER_PDF_URL,
   toViewableDocumentUrl,
 } from "@/lib/media-url";
 import {
@@ -1719,6 +1720,23 @@ export function PublicPharmacySite({
               >
                 fsdaup.gov.in
               </a>
+              {" • "}
+              <button
+                type="button"
+                onClick={() => {
+                  setPdfLoading(true);
+                  setActiveDoc({
+                    title: "UP FSDA Circular / Pharmacy Order (PDF)",
+                    category: "Official Government Circular",
+                    fileUrl: OFFICIAL_ORDER_PDF_URL,
+                    fileType: "pdf",
+                  });
+                }}
+                style={{ color: palette.badgeText }}
+                className="font-bold underline"
+              >
+                Official Order (PDF)
+              </button>
               .
             </p>
           </div>
