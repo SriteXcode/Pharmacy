@@ -33,7 +33,8 @@ export function useVirtualWindow({
 
     const visibleCount = Math.ceil(containerHeight / itemHeight);
     const rawStart = Math.floor(scrollTop / itemHeight) - overscan;
-    const start = Math.max(0, rawStart);
+    const maxStart = Math.max(0, count - visibleCount);
+    const start = Math.min(maxStart, Math.max(0, rawStart));
     const end = Math.min(count, start + visibleCount + overscan * 2);
 
     return {

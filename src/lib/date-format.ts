@@ -55,3 +55,7 @@ export function computeFreshness(
   if (days >= 5) return { state: "dueSoon" as const, days };
   return { state: "compliant" as const, days };
 }
+
+export function getCurrentTimestampMs(): number {
+  return Date.now();
+}

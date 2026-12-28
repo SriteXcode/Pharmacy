@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
 import {
   canAccessPharmacy,
   getSession,
@@ -15,6 +16,7 @@ import {
   serializePharmacy,
 } from "@/lib/serializers";
 import { resolvePharmacyPlanConfig } from "@/lib/plan-guard";
+import { getCurrentTimestampMs } from "@/lib/date-format";
 import { PharmacyDashboard } from "@/components/PharmacyDashboard";
 import { PharmacyDashboardLoadingSkeleton } from "@/components/PharmacySkeleton";
 import { LoginForm } from "@/components/LoginForm";
@@ -24,6 +26,7 @@ async function TenantDashboardContent({
 }: {
   params: Promise<{ mode: string; hostKey: string }>;
 }) {
+  await connection();
   const { mode, hostKey } = await params;
   if (mode !== "sub" && mode !== "domain") {
     notFound();
@@ -77,6 +80,7 @@ async function TenantDashboardContent({
       currentUserEmail={session?.email || ""}
       currentUserRole={session?.role || "owner"}
       currentAccessLevel={session?.accessLevel || "admin"}
+      referenceNowMs={getCurrentTimestampMs()}
     />
   );
 }

@@ -145,7 +145,7 @@ export async function PATCH(
   const updated = await Pharmacy.findByIdAndUpdate(
     id,
     { $set: update },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
 
   if (!updated) {

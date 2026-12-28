@@ -88,7 +88,7 @@ export async function PATCH(
   const updated = await User.findOneAndUpdate(
     { _id: userId, pharmacyId: id },
     { $set: update },
-    { new: true }
+    { returnDocument: "after" }
   ).lean<UserDocument>();
 
   if (!updated) {

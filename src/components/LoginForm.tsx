@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, EyeOff, Loader2, Lock, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, Eye, EyeOff, Loader2, Lock, ShieldCheck } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 
 interface LoginFormProps {
@@ -135,6 +136,16 @@ export function LoginForm({
           {loading ? "Signing in..." : "Sign In"}
         </button>
       </form>
+
+      <div className="mt-5 border-t border-slate-100 pt-4 text-center">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-teal-700"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to Website
+        </Link>
+      </div>
     </div>
   );
 }

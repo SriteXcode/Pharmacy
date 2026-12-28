@@ -37,7 +37,7 @@ export async function PATCH(
   const updated = await OnboardingLead.findByIdAndUpdate(
     id,
     { $set: update },
-    { new: true }
+    { returnDocument: "after" }
   ).lean();
 
   if (!updated) {

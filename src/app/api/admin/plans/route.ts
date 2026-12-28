@@ -78,7 +78,7 @@ export async function PATCH(request: Request) {
     const updated = await PlanConfig.findOneAndUpdate(
       { tier },
       { $set: update },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!updated) {

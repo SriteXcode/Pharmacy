@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -160,6 +160,29 @@ export function PlatformLandingPage({
   const [lang, setLang] = useState<"en" | "hi">("en");
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
   const [orderPdfOpen, setOrderPdfOpen] = useState(false);
+  const [loggedInTarget, setLoggedInTarget] = useState<{
+    href: string;
+    label: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/me", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.user) return;
+        const u = data.user as { role?: string; pharmacyId?: string | null };
+        if (u.role === "superadmin") {
+          setLoggedInTarget({ href: "/admin", label: "Dashboard" });
+        } else if (u.pharmacyId) {
+          setLoggedInTarget({ href: "/dashboard", label: "Dashboard" });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [submitting, setSubmitting] = useState(false);
   const [submittedLead, setSubmittedLead] = useState<{
     storeName: string;
@@ -286,10 +309,10 @@ export function PlatformLandingPage({
               {lang === "en" ? "हिन्दी" : "English"}
             </button>
             <Link
-              href="/login"
+              href={loggedInTarget ? loggedInTarget.href : "/login"}
               className="rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
             >
-              Owner Login
+              {loggedInTarget ? loggedInTarget.label : "Admin Login"}
             </Link>
             <a
               href="#request-preview"

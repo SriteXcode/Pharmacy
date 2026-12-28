@@ -89,7 +89,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const show = useCallback(
-    (message: string, variant: ToastVariant = "info", durationMs = 4000) => {
+    (message: string, variant: ToastVariant = "info", durationMs = 3000) => {
       const clean = message.trim();
       if (!clean) return;
       const id = nextIdRef.current++;
@@ -131,7 +131,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         aria-live="polite"
         aria-atomic="false"
-        className="print:hidden pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2 sm:bottom-6 sm:right-6"
+        className="print:hidden pointer-events-none fixed top-4 right-4 left-4 z-[2147483647] flex flex-col gap-2 sm:left-auto sm:top-5 sm:right-5 sm:w-[calc(100vw-2rem)] sm:max-w-sm"
       >
         {toasts.map((item) => {
           const style = VARIANT_STYLES[item.variant];

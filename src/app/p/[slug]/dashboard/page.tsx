@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
 import {
   canAccessPharmacy,
   getSession,
@@ -15,6 +16,7 @@ import {
   serializePharmacy,
 } from "@/lib/serializers";
 import { resolvePharmacyPlanConfig } from "@/lib/plan-guard";
+import { getCurrentTimestampMs } from "@/lib/date-format";
 import { PharmacyDashboard } from "@/components/PharmacyDashboard";
 import { PharmacyDashboardLoadingSkeleton } from "@/components/PharmacySkeleton";
 import { LoginForm } from "@/components/LoginForm";
@@ -24,6 +26,7 @@ async function PreviewDashboardContent({
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  await connection();
   const { slug } = await params;
   const pharmacyDoc = await resolvePharmacyBySlug(slug);
   if (!pharmacyDoc) {
@@ -73,6 +76,7 @@ async function PreviewDashboardContent({
       currentUserEmail={session?.email || ""}
       currentUserRole={session?.role || "owner"}
       currentAccessLevel={session?.accessLevel || "admin"}
+      referenceNowMs={getCurrentTimestampMs()}
     />
   );
 }

@@ -6,9 +6,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowLeft,
   Bell,
   Building2,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -19,6 +22,7 @@ import {
   KeyRound,
   Loader2,
   LogOut,
+  Pencil,
   Plus,
   QrCode,
   RefreshCw,
@@ -32,6 +36,7 @@ import {
   UserCircle2,
   Users,
   Lock,
+  X,
 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import type {
@@ -62,7 +67,6 @@ import {
   type PlanDTO,
 } from "@/lib/plans";
 import { CloudinaryUploadButton } from "@/components/CloudinaryUploadButton";
-import { useVirtualWindow } from "@/components/VirtualScroll";
 
 const QrStandeeGenerator = dynamic(
   () =>
@@ -110,6 +114,7 @@ interface PharmacyDashboardProps {
   currentUserEmail?: string;
   currentUserRole?: "superadmin" | "owner" | "staff";
   currentAccessLevel?: "admin" | "stock_only";
+  referenceNowMs?: number;
 }
 
 type TabKey =
@@ -217,6 +222,7 @@ export function PharmacyDashboard({
   currentUserEmail = "",
   currentUserRole = "owner",
   currentAccessLevel = "admin",
+  referenceNowMs: initialNowMs,
 }: PharmacyDashboardProps) {
   const canManageUsers =
     currentUserRole === "superadmin" || currentUserRole === "owner";
@@ -313,12 +319,51 @@ export function PharmacyDashboard({
     </div>
   );
   const [medicines, setMedicines] = useState<MedicineDTO[]>(initialMedicines);
-  const inventoryVirtual = useVirtualWindow({
-    count: medicines.length,
-    itemHeight: 54,
-    containerHeight: 540,
-    overscan: 6,
-    threshold: 25,
+  const [inventoryQuery, setInventoryQuery] = useState("");
+  const [inventoryPage, setInventoryPage] = useState(1);
+  const INVENTORY_PAGE_SIZE = 15;
+  const filteredMedicines = inventoryQuery.trim()
+    ? medicines.filter((m) => {
+        const q = inventoryQuery.trim().toLowerCase();
+        return (
+          m.brandName.toLowerCase().includes(q) ||
+          (m.genericSalt || "").toLowerCase().includes(q) ||
+          (m.manufacturer || "").toLowerCase().includes(q) ||
+          (m.category || "").toLowerCase().includes(q)
+        );
+      })
+    : medicines;
+  const totalInventoryPages = Math.max(
+    1,
+    Math.ceil(filteredMedicines.length / INVENTORY_PAGE_SIZE)
+  );
+  const safeInventoryPage = Math.min(inventoryPage, totalInventoryPages);
+  const pagedMedicines = filteredMedicines.slice(
+    (safeInventoryPage - 1) * INVENTORY_PAGE_SIZE,
+    safeInventoryPage * INVENTORY_PAGE_SIZE
+  );
+  const invStartItem =
+    filteredMedicines.length === 0
+      ? 0
+      : (safeInventoryPage - 1) * INVENTORY_PAGE_SIZE + 1;
+  const invEndItem = Math.min(
+    safeInventoryPage * INVENTORY_PAGE_SIZE,
+    filteredMedicines.length
+  );
+  const [editingMed, setEditingMed] = useState<MedicineDTO | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    brandName: "",
+    genericSalt: "",
+    manufacturer: "",
+    packSize: "",
+    category: "General",
+    stockStatus: "IN_STOCK" as MedicineDTO["stockStatus"],
+    quantity: "0",
+    mrp: "",
+    ptr: "",
+    ptc: "",
+    customFields: {} as Record<string, string>,
   });
   const [logs] = useState<StockLogDTO[]>(initialLogs);
   const [activities, setActivities] =
@@ -348,16 +393,14 @@ export function PharmacyDashboard({
   const [currentPasswordInput, setCurrentPasswordInput] = useState("");
   const [newPasswordInput, setNewPasswordInput] = useState("");
   const [savingAccount, setSavingAccount] = useState(false);
-  const [toast, setInlineToast] = useState("");
   const globalToast = useToast();
 
   const setToast = (msg: string) => {
-    setInlineToast(msg);
     if (!msg) return;
     if (/fail|error|could not|already|denied|missing|invalid/i.test(msg)) {
-      globalToast.error(msg);
+      globalToast.error(msg, 3000);
     } else {
-      globalToast.success(msg);
+      globalToast.success(msg, 3000);
     }
   };
 
@@ -553,14 +596,27 @@ export function PharmacyDashboard({
   const [newFieldRequired, setNewFieldRequired] = useState(false);
   const [newFieldPublic, setNewFieldPublic] = useState(true);
   const [savingFields, setSavingFields] = useState(false);
+  const [referenceNowMs, setReferenceNowMs] = useState<number>(
+    () =>
+      initialNowMs ??
+      (initialPharmacy.lastStockUpdatedAt
+        ? new Date(initialPharmacy.lastStockUpdatedAt).getTime()
+        : 0)
+  );
+
+  const markStockUpdated = (iso: string) => {
+    setPharmacy((prev) => ({
+      ...prev,
+      lastStockUpdatedAt: iso,
+    }));
+    const ms = new Date(iso).getTime();
+    if (!Number.isNaN(ms)) {
+      setReferenceNowMs(ms);
+    }
+  };
 
   const isHospital = pharmacy.storeType === "hospital";
-  const badge = getComplianceBadge(
-    pharmacy.lastStockUpdatedAt,
-    pharmacy.lastStockUpdatedAt
-      ? new Date(pharmacy.lastStockUpdatedAt).getTime()
-      : 0
-  );
+  const badge = getComplianceBadge(pharmacy.lastStockUpdatedAt, referenceNowMs);
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -677,10 +733,9 @@ export function PharmacyDashboard({
         setToast(data.error || "Failed to publish stock.");
         return;
       }
-      setPharmacy((prev) => ({
-        ...prev,
-        lastStockUpdatedAt: data.lastStockUpdatedAt,
-      }));
+      if (data.lastStockUpdatedAt) {
+        markStockUpdated(data.lastStockUpdatedAt);
+      }
       setParsedRows([]);
       await refreshMedicines();
       setToast(
@@ -704,10 +759,9 @@ export function PharmacyDashboard({
       const data = await res.json();
       if (res.ok) {
         setMedicines((prev) => [data.medicine, ...prev]);
-        setPharmacy((prev) => ({
-          ...prev,
-          lastStockUpdatedAt: data.lastStockUpdatedAt,
-        }));
+        if (data.lastStockUpdatedAt) {
+          markStockUpdated(data.lastStockUpdatedAt);
+        }
         setNewMed({
           brandName: "",
           genericSalt: "",
@@ -810,10 +864,9 @@ export function PharmacyDashboard({
       setMedicines((prev) =>
         prev.map((m) => (m._id === medId ? { ...m, stockStatus } : m))
       );
-      setPharmacy((prev) => ({
-        ...prev,
-        lastStockUpdatedAt: data.lastStockUpdatedAt,
-      }));
+      if (data.lastStockUpdatedAt) {
+        markStockUpdated(data.lastStockUpdatedAt);
+      }
       globalToast.success("Stock status updated.");
     } else {
       globalToast.error("Could not update stock status.");
@@ -835,10 +888,9 @@ export function PharmacyDashboard({
       setMedicines((prev) =>
         prev.map((m) => (m._id === medId ? { ...m, quantity: cleanQty } : m))
       );
-      setPharmacy((prev) => ({
-        ...prev,
-        lastStockUpdatedAt: data.lastStockUpdatedAt,
-      }));
+      if (data.lastStockUpdatedAt) {
+        markStockUpdated(data.lastStockUpdatedAt);
+      }
       setToast("Stock count updated.");
     }
   };
@@ -853,6 +905,66 @@ export function PharmacyDashboard({
       globalToast.info("Medicine deleted.");
     } else {
       globalToast.error("Failed to delete medicine.");
+    }
+  };
+
+  const openEditMedicine = (med: MedicineDTO) => {
+    setEditingMed(med);
+    setEditForm({
+      brandName: med.brandName || "",
+      genericSalt: med.genericSalt || "",
+      manufacturer: med.manufacturer || "",
+      packSize: med.packSize || "",
+      category: med.category || "General",
+      stockStatus: med.stockStatus,
+      quantity: String(med.quantity ?? 0),
+      mrp: med.mrp !== null && med.mrp !== undefined ? String(med.mrp) : "",
+      ptr: med.ptr !== null && med.ptr !== undefined ? String(med.ptr) : "",
+      ptc: med.ptc !== null && med.ptc !== undefined ? String(med.ptc) : "",
+      customFields: { ...(med.customFields || {}) },
+    });
+  };
+
+  const handleSaveEditMedicine = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMed || !editForm.brandName.trim()) return;
+    setSavingEdit(true);
+    try {
+      const res = await fetch(
+        `/api/pharmacies/${pharmacy._id}/medicines/${editingMed._id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            brandName: editForm.brandName.trim(),
+            genericSalt: editForm.genericSalt.trim(),
+            manufacturer: editForm.manufacturer.trim(),
+            packSize: editForm.packSize.trim(),
+            category: editForm.category.trim() || "General",
+            stockStatus: editForm.stockStatus,
+            quantity: Math.max(0, Math.floor(Number(editForm.quantity) || 0)),
+            mrp: editForm.mrp === "" ? null : editForm.mrp,
+            ptr: isHospital ? (editForm.ptr === "" ? null : editForm.ptr) : editingMed.ptr,
+            ptc: isHospital ? (editForm.ptc === "" ? null : editForm.ptc) : editingMed.ptc,
+            customFields: editForm.customFields,
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setToast(data.error || "Could not update medicine.");
+        return;
+      }
+      setMedicines((prev) =>
+        prev.map((m) => (m._id === editingMed._id ? data.medicine : m))
+      );
+      if (data.lastStockUpdatedAt) {
+        markStockUpdated(data.lastStockUpdatedAt);
+      }
+      setEditingMed(null);
+      setToast(`Updated "${data.medicine.brandName}" successfully.`);
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -938,205 +1050,265 @@ export function PharmacyDashboard({
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Top Bar */}
-      <header className="print:hidden border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-bold text-teal-800 ring-1 ring-teal-200">
-                {isHospital ? "Hospital Pharmacy Mode" : "Retail Medical Store"}
-              </span>
-              <span className="text-xs text-slate-500">
-                {pharmacy.district}, UP
+      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6">
+        {/* Sidebar + Main Content Workspace */}
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          {/* Single Sidebar Container (Fixed Height + Custom Scrollbar) */}
+          <aside className="print:hidden w-full shrink-0 lg:sticky lg:top-5 lg:w-64">
+            <div className="custom-scrollbar rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:flex lg:h-[calc(100vh-2.5rem)] lg:flex-col lg:overflow-y-auto">
+              <nav aria-label="Dashboard sections">
+                <p className="mb-2 px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Store Navigation
+                </p>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:flex lg:flex-col lg:gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setTab("stock")}
+                    aria-current={tab === "stock" ? "page" : undefined}
+                    className={`inline-flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                      tab === "stock"
+                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <FileSpreadsheet className="h-4 w-4 shrink-0" />
+                      <span>Weekly Stock</span>
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        tab === "stock"
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {medicines.length}
+                    </span>
+                  </button>
+
+                  {canEditProfile && (
+                    <button
+                      type="button"
+                      onClick={() => setTab("profile")}
+                      aria-current={tab === "profile" ? "page" : undefined}
+                      className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                        tab === "profile"
+                          ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                          : "text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <Building2 className="h-4 w-4 shrink-0" />
+                      <span>Licences &amp; Pharmacist</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setTab("qr")}
+                    aria-current={tab === "qr" ? "page" : undefined}
+                    className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                      tab === "qr"
+                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <QrCode className="h-4 w-4 shrink-0" />
+                    <span>Counter QR Standee</span>
+                  </button>
+
+                  {canEditProfile && (
+                    <button
+                      type="button"
+                      onClick={() => setTab("reminders")}
+                      aria-current={tab === "reminders" ? "page" : undefined}
+                      className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                        tab === "reminders"
+                          ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                          : "text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <Bell className="h-4 w-4 shrink-0" />
+                      <span>Reminders</span>
+                    </button>
+                  )}
+
+                  {canManageUsers && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("users");
+                        if (allowTeamAccess) {
+                          void fetchStoreUsers();
+                        }
+                      }}
+                      aria-current={tab === "users" ? "page" : undefined}
+                      className={`inline-flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                        tab === "users"
+                          ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                          : "text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        {allowTeamAccess ? (
+                          <Users className="h-4 w-4 shrink-0" />
+                        ) : (
+                          <Lock className="h-4 w-4 shrink-0 text-amber-600" />
+                        )}
+                        <span>Team Access</span>
+                      </span>
+                      {!allowTeamAccess && (
+                        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                          Pro
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("activity");
+                      void fetchActivities(1, activityCategory, activityQuery);
+                    }}
+                    aria-current={tab === "activity" ? "page" : undefined}
+                    className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                      tab === "activity"
+                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <History className="h-4 w-4 shrink-0" />
+                    <span>Activity Log</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTab("account")}
+                    aria-current={tab === "account" ? "page" : undefined}
+                    className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                      tab === "account"
+                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <UserCircle2 className="h-4 w-4 shrink-0" />
+                    <span>My Profile</span>
+                  </button>
+                </div>
+              </nav>
+
+              <div className="mt-4 space-y-1 border-t border-slate-100 pt-3 lg:mt-auto lg:pt-4">
+                <p className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Quick Links
+                </p>
+                <Link
+                  href={publicHref}
+                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5 text-teal-700" />
+                  Back to Store Website
+                </Link>
+                <Link
+                  href={publicHref}
+                  target="_blank"
+                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-teal-700" />
+                  Open Public Site
+                </Link>
+                {isSuperAdmin && (
+                  <Link
+                    href="/admin"
+                    className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    <Shield className="h-3.5 w-3.5 text-slate-600" />
+                    Super-Admin Console
+                  </Link>
+                )}
+                <Link
+                  href="/"
+                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+                  Main Platform Home
+                </Link>
+              </div>
+            </div>
+          </aside>
+
+          <div className="min-w-0 flex-1 space-y-5">
+            {/* Compact Header scoped to workspace column so it cannot push sidebar */}
+            <header className="print:hidden rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800 ring-1 ring-teal-200">
+                      {isHospital
+                        ? "Hospital Pharmacy Mode"
+                        : "Retail Medical Store"}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      {pharmacy.district}, UP
+                    </span>
+                  </div>
+                  <h1 className="mt-1 truncate text-lg font-extrabold text-slate-900 sm:text-xl">
+                    {pharmacy.name} — Dashboard
+                  </h1>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTab("account")}
+                    title="View your profile & role permissions"
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left transition hover:border-teal-300 hover:bg-teal-50/40"
+                  >
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-[10px] font-extrabold text-white">
+                      {(accountName || currentUserEmail || "U")
+                        .slice(0, 2)
+                        .toUpperCase()}
+                    </span>
+                    <span className="leading-tight">
+                      <span className="block text-xs font-bold text-slate-900">
+                        {accountName || currentUserEmail || "Logged-in User"}
+                      </span>
+                      <span
+                        className={`mt-0.5 inline-block rounded-full px-2 py-0.2 text-[10px] font-bold ring-1 ${roleBadgeStyle}`}
+                      >
+                        {roleTitle}
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Logout
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            {/* Compact Compliance Status */}
+            <div
+              className={`print:hidden flex max-w-2xl flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border px-3.5 py-2 text-xs ${badge.tone}`}
+            >
+              <div className="flex items-center gap-2 font-semibold">
+                {badge.isOverdue ? (
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                )}
+                <span>{badge.label}</span>
+              </div>
+              <span className="text-[11px] font-medium opacity-90">
+                Public URL:{" "}
+                <strong className="font-mono break-all">{officialUrl}</strong>
               </span>
             </div>
-            <h1 className="mt-1 text-xl font-extrabold text-slate-900">
-              {pharmacy.name} — Dashboard
-            </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTab("account")}
-              title="View your profile & role permissions"
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-left transition hover:border-teal-300 hover:bg-teal-50/40"
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-[10px] font-extrabold text-white">
-                {(accountName || currentUserEmail || "U")
-                  .slice(0, 2)
-                  .toUpperCase()}
-              </span>
-              <span className="leading-tight">
-                <span className="block text-xs font-bold text-slate-900">
-                  {accountName || currentUserEmail || "Logged-in User"}
-                </span>
-                <span
-                  className={`mt-0.5 inline-block rounded-full px-2 py-0.2 text-[10px] font-bold ring-1 ${roleBadgeStyle}`}
-                >
-                  {roleTitle}
-                </span>
-              </span>
-            </button>
-
-            {isSuperAdmin && (
-              <Link
-                href="/admin"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                <Shield className="h-3.5 w-3.5" />
-                Super-Admin
-              </Link>
-            )}
-            <Link
-              href={publicHref}
-              target="_blank"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-teal-700 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-100"
-            >
-              View Public Website <ExternalLink className="h-3.5 w-3.5" />
-            </Link>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Logout
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-        {/* Compliance Status Banner */}
-        <div
-          className={`print:hidden flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${badge.tone}`}
-        >
-          <div className="flex items-center gap-2 font-semibold">
-            {badge.isOverdue ? (
-              <AlertTriangle className="h-5 w-5 shrink-0" />
-            ) : (
-              <CheckCircle2 className="h-5 w-5 shrink-0" />
-            )}
-            <span>{badge.label}</span>
-          </div>
-          <span className="text-xs font-medium">
-            Public URL:{" "}
-            <strong className="font-mono">{officialUrl}</strong>
-          </span>
-        </div>
-
-        {toast && (
-          <div className="print:hidden rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900">
-            {toast}
-          </div>
-        )}
-
-        {/* Navigation Tabs */}
-        <div className="print:hidden flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-          <button
-            type="button"
-            onClick={() => setTab("stock")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
-              tab === "stock"
-                ? "bg-teal-700 text-white"
-                : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            <FileSpreadsheet className="h-4 w-4" />
-            Weekly Stock ({medicines.length})
-          </button>
-          {canEditProfile && (
-            <button
-              type="button"
-              onClick={() => setTab("profile")}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
-                tab === "profile"
-                  ? "bg-teal-700 text-white"
-                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              <Building2 className="h-4 w-4" />
-              Licences & Pharmacist
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setTab("qr")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
-              tab === "qr"
-                ? "bg-teal-700 text-white"
-                : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            <QrCode className="h-4 w-4" />
-            Counter QR Standee
-          </button>
-          {canEditProfile && (
-            <button
-              type="button"
-              onClick={() => setTab("reminders")}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
-                tab === "reminders"
-                  ? "bg-teal-700 text-white"
-                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              <Bell className="h-4 w-4" />
-              Phone, Mail & WhatsApp Reminders
-            </button>
-          )}
-          {canManageUsers && (
-            <button
-              type="button"
-              onClick={() => {
-                setTab("users");
-                if (allowTeamAccess) {
-                  void fetchStoreUsers();
-                }
-              }}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
-                tab === "users"
-                  ? "bg-teal-700 text-white"
-                  : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              {allowTeamAccess ? (
-                <Users className="h-4 w-4" />
-              ) : (
-                <Lock className="h-4 w-4 text-amber-600" />
-              )}
-              Team Access
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setTab("activity");
-              void fetchActivities(1, activityCategory, activityQuery);
-            }}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
-              tab === "activity"
-                ? "bg-teal-700 text-white"
-                : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            <History className="h-4 w-4" />
-            Activity Log
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("account")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold ${
-              tab === "account"
-                ? "bg-teal-700 text-white"
-                : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            <UserCircle2 className="h-4 w-4" />
-            My Profile
-          </button>
-        </div>
 
         {/* TAB 1: WEEKLY STOCK */}
         {tab === "stock" && (
@@ -1525,26 +1697,36 @@ export function PharmacyDashboard({
               </div>
             </form>
 
-            {/* Current Inventory Table (Virtualized for large inventories) */}
-            <div
-              onScroll={inventoryVirtual.onScroll}
-              className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${
-                inventoryVirtual.isVirtualized
-                  ? "max-h-[540px] overflow-auto"
-                  : "overflow-x-auto"
-              }`}
-            >
-              {inventoryVirtual.isVirtualized && (
-                <div className="mb-2 flex items-center justify-between text-[11px] font-semibold text-teal-800">
-                  <span>
-                    Virtual Scroll Active • {medicines.length} medicines loaded
-                    (rendering rows {inventoryVirtual.startIndex + 1}–
-                    {inventoryVirtual.endIndex})
-                  </span>
+            {/* Current Inventory Table */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Current Medicine Inventory ({filteredMedicines.length}
+                    {inventoryQuery.trim() ? ` of ${medicines.length}` : ""})
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Adjust stock count or status inline, or click Edit to update brand, salt, pricing &amp; custom fields.
+                  </p>
                 </div>
-              )}
+                <div className="relative w-full sm:w-64">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={inventoryQuery}
+                    onChange={(e) => {
+                      setInventoryQuery(e.target.value);
+                      setInventoryPage(1);
+                    }}
+                    placeholder="Filter brand, salt, maker..."
+                    className="w-full rounded-lg border border-slate-300 py-1.5 pl-8 pr-3 text-xs focus:border-teal-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
-                <thead className="sticky top-0 z-10 bg-white">
+                <thead>
                   <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
                     <th className="py-2.5 pr-3">Brand</th>
                     <th className="py-2.5 pr-3">Category</th>
@@ -1568,20 +1750,7 @@ export function PharmacyDashboard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {inventoryVirtual.topSpacer > 0 && (
-                    <tr aria-hidden="true">
-                      <td
-                        colSpan={
-                          (isHospital ? 9 : 7) +
-                          (pharmacy.medicineFields || []).length
-                        }
-                        style={{ height: `${inventoryVirtual.topSpacer}px`, padding: 0 }}
-                      />
-                    </tr>
-                  )}
-                  {medicines
-                    .slice(inventoryVirtual.startIndex, inventoryVirtual.endIndex)
-                    .map((m) => (
+                  {pagedMedicines.map((m) => (
                     <tr key={m._id}>
                       <td className="py-2.5 pr-3 font-semibold text-slate-900">
                         {m.brandName}
@@ -1655,31 +1824,32 @@ export function PharmacyDashboard({
                         </select>
                       </td>
                       <td className="py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteMedicine(m._id)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {canEditProfile && (
+                            <button
+                              type="button"
+                              onClick={() => openEditMedicine(m)}
+                              title={`Edit ${m.brandName}`}
+                              aria-label={`Edit ${m.brandName}`}
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-teal-50 hover:text-teal-700"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMedicine(m._id)}
+                            title={`Delete ${m.brandName}`}
+                            aria-label={`Delete ${m.brandName}`}
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
-                  {inventoryVirtual.bottomSpacer > 0 && (
-                    <tr aria-hidden="true">
-                      <td
-                        colSpan={
-                          (isHospital ? 9 : 7) +
-                          (pharmacy.medicineFields || []).length
-                        }
-                        style={{
-                          height: `${inventoryVirtual.bottomSpacer}px`,
-                          padding: 0,
-                        }}
-                      />
-                    </tr>
-                  )}
-                  {medicines.length === 0 && (
+                  {filteredMedicines.length === 0 && (
                     <tr>
                       <td
                         colSpan={
@@ -1688,13 +1858,85 @@ export function PharmacyDashboard({
                         }
                         className="py-8 text-center text-slate-500"
                       >
-                        No medicines listed yet. Upload your weekly CSV/Excel
-                        above.
+                        {medicines.length === 0
+                          ? "No medicines listed yet. Upload your weekly CSV/Excel above."
+                          : "No medicines match your filter query."}
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
+              </div>
+
+              {filteredMedicines.length > 0 && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+                  <p className="text-xs text-slate-500">
+                    Page <strong className="text-slate-900">{safeInventoryPage}</strong> of{" "}
+                    <strong className="text-slate-900">{totalInventoryPages}</strong> • Showing{" "}
+                    {invStartItem}–{invEndItem} of {filteredMedicines.length} medicines
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safeInventoryPage <= 1}
+                      onClick={() =>
+                        setInventoryPage(Math.max(1, safeInventoryPage - 1))
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      Prev
+                    </button>
+                    {Array.from(
+                      { length: totalInventoryPages },
+                      (_, i) => i + 1
+                    )
+                      .filter(
+                        (p) =>
+                          p === 1 ||
+                          p === totalInventoryPages ||
+                          Math.abs(p - safeInventoryPage) <= 1
+                      )
+                      .map((p, idx, arr) => {
+                        const prev = arr[idx - 1];
+                        const showEllipsis = prev !== undefined && p - prev > 1;
+                        return (
+                          <span key={p} className="inline-flex items-center gap-1.5">
+                            {showEllipsis && (
+                              <span className="px-1 text-xs text-slate-400">
+                                …
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setInventoryPage(p)}
+                              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                                p === safeInventoryPage
+                                  ? "bg-teal-700 text-white"
+                                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                              }`}
+                            >
+                              {p}
+                            </button>
+                          </span>
+                        );
+                      })}
+                    <button
+                      type="button"
+                      disabled={safeInventoryPage >= totalInventoryPages}
+                      onClick={() =>
+                        setInventoryPage(
+                          Math.min(totalInventoryPages, safeInventoryPage + 1)
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      Next
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -3178,7 +3420,230 @@ export function PharmacyDashboard({
             </form>
           </div>
         )}
+          </div>
+        </div>
       </main>
+
+      {editingMed && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Edit ${editingMed.brandName}`}
+        >
+          <form
+            onSubmit={handleSaveEditMedicine}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl sm:p-6"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Edit Medicine Details
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Update medicine fields, pricing, stock count &amp; compliance status.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingMed(null)}
+                aria-label="Close edit medicine dialog"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs font-semibold text-slate-600">
+                  Brand Name *
+                </label>
+                <input
+                  required
+                  value={editForm.brandName}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, brandName: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">
+                  Generic Salt / Molecule
+                </label>
+                <input
+                  value={editForm.genericSalt}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, genericSalt: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">
+                  Manufacturer
+                </label>
+                <input
+                  value={editForm.manufacturer}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, manufacturer: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">
+                  Pack Size
+                </label>
+                <input
+                  value={editForm.packSize}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, packSize: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">
+                  Category
+                </label>
+                <input
+                  value={editForm.category}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, category: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">
+                  Stock Count (Qty)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={editForm.quantity}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, quantity: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">
+                  MRP (₹)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={editForm.mrp}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, mrp: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">
+                  Stock Status
+                </label>
+                <select
+                  value={editForm.stockStatus}
+                  onChange={(e) =>
+                    setEditForm({
+                      ...editForm,
+                      stockStatus: e.target.value as MedicineDTO["stockStatus"],
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="IN_STOCK">In Stock</option>
+                  <option value="LOW_STOCK">Low Stock</option>
+                  <option value="OUT_OF_STOCK">Out of Stock</option>
+                </select>
+              </div>
+              {isHospital && (
+                <>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600">
+                      PTR (₹)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={editForm.ptr}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, ptr: e.target.value })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-600">
+                      PTC (₹)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={editForm.ptc}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, ptc: e.target.value })
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    />
+                  </div>
+                </>
+              )}
+              {(pharmacy.medicineFields || []).map((field) => (
+                <div key={field.key}>
+                  <label className="text-xs font-semibold text-slate-600">
+                    {field.label}
+                    {field.required ? " *" : ""}
+                  </label>
+                  <input
+                    type={field.type}
+                    required={field.required}
+                    value={editForm.customFields[field.key] || ""}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        customFields: {
+                          ...editForm.customFields,
+                          [field.key]: e.target.value,
+                        },
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setEditingMed(null)}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {savingEdit ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
 import {
   canAccessPharmacy,
   getSession,
@@ -13,6 +14,7 @@ async function TenantLoginContent({
 }: {
   params: Promise<{ mode: string; hostKey: string }>;
 }) {
+  await connection();
   const { mode, hostKey } = await params;
   if (mode !== "sub" && mode !== "domain") {
     notFound();

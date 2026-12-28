@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowLeft,
   BellRing,
   BookmarkPlus,
   Building2,
@@ -20,8 +21,8 @@ import {
   PhoneCall,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   X,
@@ -83,6 +84,7 @@ export function SuperAdminConsole({
   const [adminTab, setAdminTab] = useState<"stores" | "leads" | "plans">(
     "stores"
   );
+  const [storeSearch, setStoreSearch] = useState("");
   const [planEditRow, setPlanEditRow] = useState<AdminPharmacyRow | null>(null);
   const [storePlanForm, setStorePlanForm] = useState<{
     planTier: PlanTierKey;
@@ -679,112 +681,199 @@ export function SuperAdminConsole({
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <div>
-            <div className="flex items-center gap-2 text-teal-700">
-              <ShieldCheck className="h-5 w-5" />
-              <span className="text-xs font-bold uppercase tracking-wider">
-                Super-Admin Console
-              </span>
+      <main className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          {/* Single Left Sidebar Container (Fixed Height + Custom Scrollbar) */}
+          <aside className="w-full shrink-0 lg:sticky lg:top-5 lg:w-64">
+            <div className="custom-scrollbar rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:flex lg:h-[calc(100vh-2.5rem)] lg:flex-col lg:overflow-y-auto">
+              <nav aria-label="Super-Admin navigation">
+                <p className="mb-2 px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Platform Controls
+                </p>
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3 lg:flex lg:flex-col lg:gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setAdminTab("stores")}
+                    aria-current={adminTab === "stores" ? "page" : undefined}
+                    className={`inline-flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                      adminTab === "stores"
+                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Building2 className="h-4 w-4 shrink-0" />
+                      <span>Pharmacies</span>
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        adminTab === "stores"
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {pharmacies.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAdminTab("leads")}
+                    aria-current={adminTab === "leads" ? "page" : undefined}
+                    className={`inline-flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                      adminTab === "leads"
+                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Inbox className="h-4 w-4 shrink-0" />
+                      <span>Requests</span>
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        adminTab === "leads"
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {leads.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminTab("plans");
+                      selectPlanConfigForEdit(editingPlanTier);
+                    }}
+                    aria-current={adminTab === "plans" ? "page" : undefined}
+                    className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                      adminTab === "plans"
+                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <CreditCard className="h-4 w-4 shrink-0" />
+                    <span>Plans &amp; Pricing</span>
+                  </button>
+                </div>
+              </nav>
+
+              <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 lg:mt-auto lg:pt-4">
+                <p className="px-2 pb-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Quick Actions &amp; Links
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminTab("stores");
+                    setShowCreate(!showCreate);
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-teal-800"
+                >
+                  <Plus className="h-4 w-4" />
+                  New Pharmacy / Hospital
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRunReminders}
+                  disabled={runningCron}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                >
+                  {runningCron ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <BellRing className="h-4 w-4" />
+                  )}
+                  Send Weekly Reminders
+                </button>
+                <Link
+                  href="/"
+                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5 text-teal-700" />
+                  Back to Website
+                </Link>
+                <Link
+                  href="/"
+                  target="_blank"
+                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-teal-700" />
+                  Open Public Portal
+                </Link>
+              </div>
             </div>
-            <h1 className="mt-0.5 text-xl font-extrabold text-slate-900">
-              UP FSDA Multi-Tenant Pharmacy Manager
-            </h1>
-          </div>
+          </aside>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setAdminTab("plans");
-                selectPlanConfigForEdit(editingPlanTier);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold ${
-                adminTab === "plans"
-                  ? "border-teal-700 bg-teal-50 text-teal-900"
-                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <CreditCard className="h-4 w-4" />
-              Edit Plans &amp; Prices
-            </button>
-            <button
-              type="button"
-              onClick={handleRunReminders}
-              disabled={runningCron}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
-            >
-              {runningCron ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <BellRing className="h-4 w-4" />
-              )}
-              Send Weekly Reminders Now
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCreate(!showCreate)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
-            >
-              <Plus className="h-4 w-4" />
-              New Pharmacy / Hospital
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <LogOut className="h-4 w-4" />
-              Logout
-            </button>
-          </div>
-        </div>
-      </header>
+          {/* Main Workspace */}
+          <div className="min-w-0 flex-1 space-y-5">
+            {/* Compact Header scoped to workspace column so it cannot push sidebar */}
+            <header className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-teal-700">
+                    <ShieldCheck className="h-4 w-4 shrink-0" />
+                    <span className="text-[11px] font-bold uppercase tracking-wider">
+                      Super-Admin Console
+                    </span>
+                  </div>
+                  <h1 className="mt-0.5 truncate text-lg font-extrabold text-slate-900 sm:text-xl">
+                    UP FSDA Multi-Tenant Pharmacy Manager
+                  </h1>
+                </div>
 
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-        {/* Console Section Tabs */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
-          <button
-            type="button"
-            onClick={() => setAdminTab("stores")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold ${
-              adminTab === "stores"
-                ? "bg-slate-900 text-white"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            <Building2 className="h-4 w-4" />
-            Pharmacies &amp; Hospitals ({pharmacies.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setAdminTab("leads")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold ${
-              adminTab === "leads"
-                ? "bg-slate-900 text-white"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            <Inbox className="h-4 w-4" />
-            Preview &amp; Onboarding Requests ({leads.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAdminTab("plans");
-              selectPlanConfigForEdit(editingPlanTier);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold ${
-              adminTab === "plans"
-                ? "bg-slate-900 text-white"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            Plans, Prices &amp; Feature Access
-          </button>
-        </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Logout
+                  </button>
+                </div>
+              </div>
+            </header>
+            {/* Overview KPI Strip */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Total Stores
+                </p>
+                <p className="mt-1 text-2xl font-black text-slate-900">
+                  {pharmacies.length}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Hospital Mode
+                </p>
+                <p className="mt-1 text-2xl font-black text-blue-700">
+                  {pharmacies.filter((p) => p.storeType === "hospital").length}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Due / Overdue
+                </p>
+                <p className="mt-1 text-2xl font-black text-amber-700">
+                  {
+                    pharmacies.filter((p) => p.compliance.state !== "compliant")
+                      .length
+                  }
+                </p>
+              </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  New Requests
+                </p>
+                <p className="mt-1 text-2xl font-black text-teal-700">
+                  {leads.filter((l) => l.status === "new").length}
+                </p>
+              </div>
+            </div>
 
         {trialResultBanner && (
           <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-xs text-emerald-950 shadow-xs">
@@ -1116,7 +1205,28 @@ export function SuperAdminConsole({
 
         {/* Pharmacies Table */}
         {adminTab === "stores" && (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Registered Pharmacies &amp; Hospitals
+              </h2>
+              <p className="text-xs text-slate-500">
+                Manage store mode, active plan, custom domain, and theme/layout.
+              </p>
+            </div>
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={storeSearch}
+                onChange={(e) => setStoreSearch(e.target.value)}
+                placeholder="Search store, slug, district..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-800 focus:border-teal-500 focus:bg-white focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
@@ -1124,14 +1234,26 @@ export function SuperAdminConsole({
                 <th className="py-3 pr-3">Mode</th>
                 <th className="py-3 pr-3">Plan &amp; Status</th>
                 <th className="py-3 pr-3">Theme &amp; Layout</th>
-                <th className="py-3 pr-3">Subdomain / Custom Domain</th>
+                <th className="py-3 pr-3">Subdomain / Domain</th>
                 <th className="py-3 pr-3">Compliance</th>
                 <th className="py-3 pr-3 text-right">Meds</th>
                 <th className="py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {pharmacies.map((p) => (
+              {pharmacies
+                .filter((p) => {
+                  const q = storeSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    p.name.toLowerCase().includes(q) ||
+                    p.slug.toLowerCase().includes(q) ||
+                    p.district.toLowerCase().includes(q) ||
+                    p.email.toLowerCase().includes(q) ||
+                    (p.customDomain || "").toLowerCase().includes(q)
+                  );
+                })
+                .map((p) => (
                 <tr key={p._id} className="hover:bg-slate-50/80">
                   <td className="py-3 pr-3">
                     <div className="font-bold text-slate-900">{p.name}</div>
@@ -1303,6 +1425,7 @@ export function SuperAdminConsole({
               )}
             </tbody>
           </table>
+          </div>
         </div>
         )}
 
@@ -1649,6 +1772,8 @@ export function SuperAdminConsole({
             </form>
           </div>
         )}
+          </div>
+        </div>
       </main>
 
       {/* PER-PHARMACY SUBSCRIPTION PLAN MODAL (SUPER-ADMIN ONLY) */}

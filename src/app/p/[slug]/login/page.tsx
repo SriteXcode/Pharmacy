@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
 import {
   canAccessPharmacy,
   getSession,
@@ -13,6 +14,7 @@ async function PreviewLoginContent({
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  await connection();
   const { slug } = await params;
   const pharmacyDoc = await resolvePharmacyBySlug(slug);
   if (!pharmacyDoc) {
