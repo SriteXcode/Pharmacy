@@ -8,10 +8,12 @@ import {
   type CustomThemePresetDocument,
 } from "@/models/CustomThemePreset";
 import { ensureDefaultPlans } from "@/models/PlanConfig";
+import { ensurePricingDisplaySettings } from "@/models/PricingDisplayConfig";
 import {
   OnboardingLead,
   type OnboardingLeadDocument,
 } from "@/models/OnboardingLead";
+import { Review, type ReviewDocument } from "@/models/Review";
 import { Medicine } from "@/models/Medicine";
 import { getComplianceStatus, getPharmacyPublicUrl } from "@/lib/tenant";
 import { serializePharmacy } from "@/lib/serializers";
@@ -33,22 +35,31 @@ async function AdminContent() {
   }
 
   await connectDB();
-  const [pharmacies, presets, medCounts, plans, leads] = await Promise.all([
-    Pharmacy.find().sort({ createdAt: -1 }).lean<PharmacyDocument[]>(),
-    CustomThemePreset.find()
-      .sort({ createdAt: -1 })
-      .lean<CustomThemePresetDocument[]>(),
-    Medicine.aggregate([
-      { $group: { _id: "$pharmacyId", count: { $sum: 1 } } },
-    ]),
-    ensureDefaultPlans(),
-    OnboardingLead.find()
-      .sort({ createdAt: -1 })
-      .limit(100)
-      .lean<OnboardingLeadDocument[]>(),
-  ]);
+  const [pharmacies, presets, medCounts, plans, pricingDisplaySettings, leads, reviews] =
+    await Promise.all([
+      Pharmacy.find().sort({ createdAt: -1 }).lean<PharmacyDocument[]>(),
+      CustomThemePreset.find()
+        .sort({ createdAt: -1 })
+        .lean<CustomThemePresetDocument[]>(),
+      Medicine.aggregate([
+        { $group: { _id: "$pharmacyId", count: { $sum: 1 } } },
+      ]),
+      ensureDefaultPlans(),
+      ensurePricingDisplaySettings(),
+      OnboardingLead.find()
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean<OnboardingLeadDocument[]>(),
+      Review.find()
+        .sort({ createdAt: -1 })
+        .limit(150)
+        .lean<ReviewDocument[]>(),
+    ]);
   const countMap = new Map(
     medCounts.map((m: { _id: unknown; count: number }) => [String(m._id), m.count])
+  );
+  const pharmacyNameMap = new Map(
+    pharmacies.map((p) => [p._id.toString(), p.name])
   );
 
   const rows: AdminPharmacyRow[] = pharmacies.map((p) => ({
@@ -104,12 +115,30 @@ async function AdminContent() {
       : new Date().toISOString(),
   }));
 
+  const serializedReviews = reviews.map((r) => ({
+    _id: r._id.toString(),
+    pharmacyId: r.pharmacyId ? r.pharmacyId.toString() : null,
+    pharmacyName: r.pharmacyId
+      ? pharmacyNameMap.get(r.pharmacyId.toString())
+      : undefined,
+    reviewerName: r.reviewerName,
+    reviewerSubtitle: r.reviewerSubtitle || "",
+    rating: Number(r.rating) || 5,
+    comment: r.comment,
+    status: r.status,
+    createdAt: r.createdAt
+      ? new Date(r.createdAt).toISOString()
+      : new Date().toISOString(),
+  }));
+
   return (
     <SuperAdminConsole
       initialPharmacies={rows}
       initialPresets={savedPresets}
       initialPlans={plans}
+      initialPricingDisplaySettings={pricingDisplaySettings}
       initialLeads={serializedLeads}
+      initialReviews={serializedReviews}
     />
   );
 }

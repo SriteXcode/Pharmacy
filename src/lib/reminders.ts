@@ -86,9 +86,12 @@ export async function sendEmailReminder(
   dashboardUrl: string,
   daysRemaining: number | null
 ): Promise<ChannelResult> {
-  const host = process.env.SMTP_HOST;
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
+  const host = process.env.SMTP_HOST?.trim();
+  const user = process.env.SMTP_USER?.trim();
+  const rawPass = process.env.SMTP_PASS || "";
+  const pass = host?.toLowerCase().includes("gmail")
+    ? rawPass.replace(/\s+/g, "")
+    : rawPass.trim();
   const recipient = pharmacy.reminderEmail || pharmacy.email;
 
   if (!host || !user || !pass) {

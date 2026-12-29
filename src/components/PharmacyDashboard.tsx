@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -22,6 +22,7 @@ import {
   KeyRound,
   Loader2,
   LogOut,
+  Mail,
   Pencil,
   Plus,
   QrCode,
@@ -30,6 +31,7 @@ import {
   Search,
   Shield,
   SlidersHorizontal,
+  Star,
   Trash2,
   Upload,
   UserCheck,
@@ -48,6 +50,7 @@ import type {
   MedicineDTO,
   PharmacistItem,
   PharmacyDTO,
+  ReviewDTO,
   StockLogDTO,
   StoreUserDTO,
 } from "@/types/pharmacy";
@@ -123,6 +126,7 @@ type TabKey =
   | "qr"
   | "reminders"
   | "users"
+  | "reviews"
   | "activity"
   | "account";
 
@@ -374,6 +378,13 @@ export function PharmacyDashboard({
   const [activityTotalPages, setActivityTotalPages] = useState(1);
   const [loadingActivity, setLoadingActivity] = useState(false);
 
+  // Store Reviews Management
+  const [storeReviews, setStoreReviews] = useState<ReviewDTO[]>([]);
+  const [loadingReviews, setLoadingReviews] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState<
+    "all" | "pending" | "approved" | "hidden"
+  >("all");
+
   // Store Team Access Management
   const [storeUsers, setStoreUsers] = useState<StoreUserDTO[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -392,8 +403,20 @@ export function PharmacyDashboard({
   const [accountName, setAccountName] = useState(currentUserName);
   const [currentPasswordInput, setCurrentPasswordInput] = useState("");
   const [newPasswordInput, setNewPasswordInput] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [passwordOtpInput, setPasswordOtpInput] = useState("");
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [otpSentTo, setOtpSentTo] = useState("");
+  const [otpCooldown, setOtpCooldown] = useState(0);
   const [savingAccount, setSavingAccount] = useState(false);
   const globalToast = useToast();
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const t = window.setTimeout(() => setOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [otpCooldown]);
 
   const setToast = (msg: string) => {
     if (!msg) return;
@@ -402,6 +425,56 @@ export function PharmacyDashboard({
     } else {
       globalToast.success(msg, 3000);
     }
+  };
+
+  const fetchStoreReviews = async () => {
+    if (!canEditProfile) return;
+    setLoadingReviews(true);
+    try {
+      const res = await fetch(
+        `/api/reviews?mode=manage&pharmacyId=${pharmacy._id}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setStoreReviews(data.reviews || []);
+      } else {
+        setToast("Could not load store reviews.");
+      }
+    } catch {
+      setToast("Network error while loading reviews.");
+    } finally {
+      setLoadingReviews(false);
+    }
+  };
+
+  const handleUpdateReviewStatus = async (
+    reviewId: string,
+    status: "pending" | "approved" | "hidden"
+  ) => {
+    const res = await fetch(`/api/reviews/${reviewId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) {
+      setToast("Failed to update review.");
+      return;
+    }
+    const data = await res.json();
+    setStoreReviews((prev) =>
+      prev.map((r) => (r._id === reviewId ? data.review : r))
+    );
+    setToast(`Review ${status}.`);
+  };
+
+  const handleDeleteReview = async (reviewId: string) => {
+    const res = await fetch(`/api/reviews/${reviewId}`, { method: "DELETE" });
+    if (!res.ok) {
+      setToast("Failed to delete review.");
+      return;
+    }
+    setStoreReviews((prev) => prev.filter((r) => r._id !== reviewId));
+    setToast("Review deleted.");
   };
 
   const fetchStoreUsers = async () => {
@@ -449,7 +522,11 @@ export function PharmacyDashboard({
         role: "owner",
         accessLevel: "admin",
       });
-      setToast(`Added store access for ${data.user.email}`);
+      setToast(
+        data.welcomeEmailSent
+          ? `Added store access for ${data.user.email} & sent credentials email.`
+          : `Added store access for ${data.user.email}.`
+      );
     } catch {
       const err = "Network error while adding store user.";
       setUserFormError(err);
@@ -535,8 +612,37 @@ export function PharmacyDashboard({
     }
   };
 
+  const handleSendPasswordOtp = async () => {
+    setSendingOtp(true);
+    try {
+      const res = await fetch("/api/account/password-otp", {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        globalToast.error(data.error || "Could not send verification OTP.");
+        return;
+      }
+      setOtpSentTo(data.maskedEmail || currentUserEmail);
+      setOtpCooldown(60);
+      globalToast.success(
+        `6-digit OTP sent to ${data.maskedEmail || currentUserEmail}. Valid for ${data.expiresInMinutes || 10} min.`
+      );
+    } catch {
+      globalToast.error("Network error while sending OTP.");
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
   const handleSaveMyAccount = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (newPasswordInput && !/^\d{6}$/.test(passwordOtpInput.trim())) {
+      globalToast.error(
+        "Please generate and enter the 6-digit OTP sent to your email."
+      );
+      return;
+    }
     setSavingAccount(true);
     setToast("");
     try {
@@ -547,6 +653,7 @@ export function PharmacyDashboard({
           name: accountName,
           currentPassword: currentPasswordInput || undefined,
           newPassword: newPasswordInput || undefined,
+          otp: newPasswordInput ? passwordOtpInput.trim() : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -559,7 +666,13 @@ export function PharmacyDashboard({
       }
       setCurrentPasswordInput("");
       setNewPasswordInput("");
-      setToast("Your profile settings have been updated.");
+      setPasswordOtpInput("");
+      setOtpSentTo("");
+      setToast(
+        newPasswordInput
+          ? "Password verified via OTP and profile updated!"
+          : "Your profile settings have been updated."
+      );
       router.refresh();
     } catch {
       setToast("Network error while updating your profile.");
@@ -1049,314 +1162,333 @@ export function PharmacyDashboard({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6">
-        {/* Sidebar + Main Content Workspace */}
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-          {/* Single Sidebar Container (Fixed Height + Custom Scrollbar) */}
-          <aside className="print:hidden w-full shrink-0 lg:sticky lg:top-5 lg:w-64">
-            <div className="custom-scrollbar rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:flex lg:h-[calc(100vh-2.5rem)] lg:flex-col lg:overflow-y-auto">
-              <nav aria-label="Dashboard sections">
-                <p className="mb-2 px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Store Navigation
-                </p>
-                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:flex lg:flex-col lg:gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setTab("stock")}
-                    aria-current={tab === "stock" ? "page" : undefined}
-                    className={`inline-flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+    <div className="min-h-screen overflow-x-clip bg-slate-100/80 text-xs text-slate-900">
+      <div className="flex min-h-screen flex-col lg:flex-row">
+        {/* Flush Attached Left Sidebar (Right Border Only on Desktop) */}
+        <aside className="print:hidden w-full shrink-0 border-b border-slate-200 bg-white lg:sticky lg:top-0 lg:h-screen lg:w-56 lg:border-b-0 lg:border-r">
+          <div className="custom-scrollbar flex h-full flex-col overflow-y-auto p-3">
+            <nav aria-label="Dashboard sections">
+              <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Store Navigation
+              </p>
+              <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:flex lg:flex-col lg:gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setTab("stock")}
+                  aria-current={tab === "stock" ? "page" : undefined}
+                  className={`inline-flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    tab === "stock"
+                      ? "bg-teal-700 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Weekly Stock</span>
+                  </span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                       tab === "stock"
-                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
-                        : "text-slate-700 hover:bg-slate-100"
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-100 text-slate-600"
                     }`}
                   >
-                    <span className="inline-flex items-center gap-2.5">
-                      <FileSpreadsheet className="h-4 w-4 shrink-0" />
-                      <span>Weekly Stock</span>
-                    </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                        tab === "stock"
-                          ? "bg-white/20 text-white"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {medicines.length}
-                    </span>
-                  </button>
+                    {medicines.length}
+                  </span>
+                </button>
 
-                  {canEditProfile && (
-                    <button
-                      type="button"
-                      onClick={() => setTab("profile")}
-                      aria-current={tab === "profile" ? "page" : undefined}
-                      className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
-                        tab === "profile"
-                          ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
-                          : "text-slate-700 hover:bg-slate-100"
-                      }`}
-                    >
-                      <Building2 className="h-4 w-4 shrink-0" />
-                      <span>Licences &amp; Pharmacist</span>
-                    </button>
-                  )}
-
+                {canEditProfile && (
                   <button
                     type="button"
-                    onClick={() => setTab("qr")}
-                    aria-current={tab === "qr" ? "page" : undefined}
-                    className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
-                      tab === "qr"
-                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                    onClick={() => setTab("profile")}
+                    aria-current={tab === "profile" ? "page" : undefined}
+                    className={`inline-flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                      tab === "profile"
+                        ? "bg-teal-700 text-white shadow-xs"
                         : "text-slate-700 hover:bg-slate-100"
                     }`}
                   >
-                    <QrCode className="h-4 w-4 shrink-0" />
-                    <span>Counter QR Standee</span>
+                    <Building2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Licences &amp; Staff</span>
                   </button>
+                )}
 
-                  {canEditProfile && (
-                    <button
-                      type="button"
-                      onClick={() => setTab("reminders")}
-                      aria-current={tab === "reminders" ? "page" : undefined}
-                      className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
-                        tab === "reminders"
-                          ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
-                          : "text-slate-700 hover:bg-slate-100"
-                      }`}
-                    >
-                      <Bell className="h-4 w-4 shrink-0" />
-                      <span>Reminders</span>
-                    </button>
-                  )}
+                <button
+                  type="button"
+                  onClick={() => setTab("qr")}
+                  aria-current={tab === "qr" ? "page" : undefined}
+                  className={`inline-flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    tab === "qr"
+                      ? "bg-teal-700 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <QrCode className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Counter QR</span>
+                </button>
 
-                  {canManageUsers && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTab("users");
-                        if (allowTeamAccess) {
-                          void fetchStoreUsers();
-                        }
-                      }}
-                      aria-current={tab === "users" ? "page" : undefined}
-                      className={`inline-flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
-                        tab === "users"
-                          ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
-                          : "text-slate-700 hover:bg-slate-100"
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2.5">
-                        {allowTeamAccess ? (
-                          <Users className="h-4 w-4 shrink-0" />
-                        ) : (
-                          <Lock className="h-4 w-4 shrink-0 text-amber-600" />
-                        )}
-                        <span>Team Access</span>
-                      </span>
-                      {!allowTeamAccess && (
-                        <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                          Pro
-                        </span>
-                      )}
-                    </button>
-                  )}
+                {canEditProfile && (
+                  <button
+                    type="button"
+                    onClick={() => setTab("reminders")}
+                    aria-current={tab === "reminders" ? "page" : undefined}
+                    className={`inline-flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                      tab === "reminders"
+                        ? "bg-teal-700 text-white shadow-xs"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <Bell className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Reminders</span>
+                  </button>
+                )}
 
+                {canManageUsers && (
                   <button
                     type="button"
                     onClick={() => {
-                      setTab("activity");
-                      void fetchActivities(1, activityCategory, activityQuery);
+                      setTab("users");
+                      if (allowTeamAccess) {
+                        void fetchStoreUsers();
+                      }
                     }}
-                    aria-current={tab === "activity" ? "page" : undefined}
-                    className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
-                      tab === "activity"
-                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
+                    aria-current={tab === "users" ? "page" : undefined}
+                    className={`inline-flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                      tab === "users"
+                        ? "bg-teal-700 text-white shadow-xs"
                         : "text-slate-700 hover:bg-slate-100"
                     }`}
                   >
-                    <History className="h-4 w-4 shrink-0" />
-                    <span>Activity Log</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setTab("account")}
-                    aria-current={tab === "account" ? "page" : undefined}
-                    className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
-                      tab === "account"
-                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
-                        : "text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    <UserCircle2 className="h-4 w-4 shrink-0" />
-                    <span>My Profile</span>
-                  </button>
-                </div>
-              </nav>
-
-              <div className="mt-4 space-y-1 border-t border-slate-100 pt-3 lg:mt-auto lg:pt-4">
-                <p className="px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Quick Links
-                </p>
-                <Link
-                  href={publicHref}
-                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5 text-teal-700" />
-                  Back to Store Website
-                </Link>
-                <Link
-                  href={publicHref}
-                  target="_blank"
-                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 text-teal-700" />
-                  Open Public Site
-                </Link>
-                {isSuperAdmin && (
-                  <Link
-                    href="/admin"
-                    className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                  >
-                    <Shield className="h-3.5 w-3.5 text-slate-600" />
-                    Super-Admin Console
-                  </Link>
-                )}
-                <Link
-                  href="/"
-                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
-                  Main Platform Home
-                </Link>
-              </div>
-            </div>
-          </aside>
-
-          <div className="min-w-0 flex-1 space-y-5">
-            {/* Compact Header scoped to workspace column so it cannot push sidebar */}
-            <header className="print:hidden rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-800 ring-1 ring-teal-200">
-                      {isHospital
-                        ? "Hospital Pharmacy Mode"
-                        : "Retail Medical Store"}
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      {allowTeamAccess ? (
+                        <Users className="h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                      )}
+                      <span className="truncate">Team Access</span>
                     </span>
-                    <span className="text-xs text-slate-500">
-                      {pharmacy.district}, UP
-                    </span>
-                  </div>
-                  <h1 className="mt-1 truncate text-lg font-extrabold text-slate-900 sm:text-xl">
-                    {pharmacy.name} — Dashboard
-                  </h1>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setTab("account")}
-                    title="View your profile & role permissions"
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left transition hover:border-teal-300 hover:bg-teal-50/40"
-                  >
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-[10px] font-extrabold text-white">
-                      {(accountName || currentUserEmail || "U")
-                        .slice(0, 2)
-                        .toUpperCase()}
-                    </span>
-                    <span className="leading-tight">
-                      <span className="block text-xs font-bold text-slate-900">
-                        {accountName || currentUserEmail || "Logged-in User"}
+                    {!allowTeamAccess && (
+                      <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                        Pro
                       </span>
+                    )}
+                  </button>
+                )}
+
+                {canEditProfile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("reviews");
+                      void fetchStoreReviews();
+                    }}
+                    aria-current={tab === "reviews" ? "page" : undefined}
+                    className={`inline-flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                      tab === "reviews"
+                        ? "bg-teal-700 text-white shadow-xs"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <Star className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Reviews</span>
+                    </span>
+                    {storeReviews.filter((r) => r.status === "pending").length >
+                      0 && (
                       <span
-                        className={`mt-0.5 inline-block rounded-full px-2 py-0.2 text-[10px] font-bold ring-1 ${roleBadgeStyle}`}
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                          tab === "reviews"
+                            ? "bg-white/20 text-white"
+                            : "bg-amber-100 text-amber-800"
+                        }`}
                       >
-                        {roleTitle}
+                        {
+                          storeReviews.filter((r) => r.status === "pending")
+                            .length
+                        }
                       </span>
-                    </span>
+                    )}
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    Logout
-                  </button>
-                </div>
-              </div>
-            </header>
-
-            {/* Compact Compliance Status */}
-            <div
-              className={`print:hidden flex max-w-2xl flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border px-3.5 py-2 text-xs ${badge.tone}`}
-            >
-              <div className="flex items-center gap-2 font-semibold">
-                {badge.isOverdue ? (
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                ) : (
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
                 )}
-                <span>{badge.label}</span>
-              </div>
-              <span className="text-[11px] font-medium opacity-90">
-                Public URL:{" "}
-                <strong className="font-mono break-all">{officialUrl}</strong>
-              </span>
-            </div>
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("activity");
+                    void fetchActivities(1, activityCategory, activityQuery);
+                  }}
+                  aria-current={tab === "activity" ? "page" : undefined}
+                  className={`inline-flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    tab === "activity"
+                      ? "bg-teal-700 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <History className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Activity Log</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTab("account")}
+                  aria-current={tab === "account" ? "page" : undefined}
+                  className={`inline-flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    tab === "account"
+                      ? "bg-teal-700 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <UserCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">My Profile</span>
+                </button>
+              </div>
+            </nav>
+
+            <div className="mt-4 space-y-0.5 border-t border-slate-100 pt-3 lg:mt-auto lg:pt-3">
+              <p className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Quick Links
+              </p>
+              <Link
+                href={publicHref}
+                className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 text-teal-700" />
+                Back to Store Site
+              </Link>
+              <Link
+                href={publicHref}
+                target="_blank"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-50"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-teal-700" />
+                Open Public Site
+              </Link>
+              {isSuperAdmin && (
+                <Link
+                  href="/admin"
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <Shield className="h-3.5 w-3.5 text-slate-600" />
+                  Super-Admin
+                </Link>
+              )}
+              <Link
+                href="/"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 text-slate-400" />
+                Platform Home
+              </Link>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Workspace */}
+        <main className="min-w-0 flex-1">
+          {/* Sticky Compact Header */}
+          <header className="print:hidden sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-3 py-2 shadow-2xs backdrop-blur-sm sm:px-5">
+            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800 ring-1 ring-teal-200">
+                    {isHospital
+                      ? "Hospital Mode"
+                      : "Retail Mode"}
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-500">
+                    {pharmacy.district}, UP
+                  </span>
+                </div>
+                <h1 className="mt-0.5 truncate text-sm font-extrabold text-slate-900 sm:text-base">
+                  {pharmacy.name} — Dashboard
+                </h1>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTab("account")}
+                  title="View your profile, compliance status & role permissions"
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-left transition hover:border-teal-300 hover:bg-teal-50/40"
+                >
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-[10px] font-extrabold text-white">
+                    {(accountName || currentUserEmail || "U")
+                      .slice(0, 2)
+                      .toUpperCase()}
+                  </span>
+                  <span className="leading-tight">
+                    <span className="block text-[11px] font-bold text-slate-900">
+                      {accountName || currentUserEmail || "Logged-in User"}
+                    </span>
+                    <span
+                      className={`mt-0.5 inline-block rounded-full px-1.5 py-0.2 text-[9px] font-bold ring-1 ${roleBadgeStyle}`}
+                    >
+                      {roleTitle}
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Logout
+                </button>
+              </div>
+            </div>
+          </header>
+
+          <div className="mx-auto max-w-6xl space-y-4 px-3 py-3.5 sm:px-5 sm:py-4">
+        <div key={tab} className="animate-tab-slide space-y-4">
         {/* TAB 1: WEEKLY STOCK */}
         {tab === "stock" && (
-          <div className="space-y-6">
+          <div className="space-y-4">
             {/* Stock Count Summary Cards */}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="hover-card-lift rounded-xl border border-slate-200 border-l-4 border-l-slate-700 bg-white px-3 py-2.5 shadow-2xs hover:shadow-sm">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   Total Medicines
                 </p>
-                <p className="mt-1 text-2xl font-black text-slate-900">
+                <p className="mt-0.5 text-lg font-black text-slate-900">
                   {medicines.length}
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Total Stock Count (Units)
+              <div className="hover-card-lift rounded-xl border border-slate-200 border-l-4 border-l-teal-600 bg-white px-3 py-2.5 shadow-2xs hover:shadow-sm">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Total Stock Units
                 </p>
-                <p className="mt-1 text-2xl font-black text-teal-700">
+                <p className="mt-0.5 text-lg font-black text-teal-700">
                   {medicines.reduce((sum, m) => sum + (m.quantity || 0), 0)}
                 </p>
               </div>
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-sm">
-                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+              <div className="hover-card-lift rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-emerald-50/70 px-3 py-2.5 shadow-2xs hover:shadow-sm">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
                   In Stock Items
                 </p>
-                <p className="mt-1 text-2xl font-black text-emerald-900">
+                <p className="mt-0.5 text-lg font-black text-emerald-900">
                   {medicines.filter((m) => m.stockStatus === "IN_STOCK").length}
                 </p>
               </div>
-              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-sm">
-                <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+              <div className="hover-card-lift rounded-xl border border-amber-200 border-l-4 border-l-amber-500 bg-amber-50/70 px-3 py-2.5 shadow-2xs hover:shadow-sm">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
                   Low / Out of Stock
                 </p>
-                <p className="mt-1 text-2xl font-black text-amber-900">
+                <p className="mt-0.5 text-lg font-black text-amber-900">
                   {medicines.filter((m) => m.stockStatus !== "IN_STOCK").length}
                 </p>
               </div>
             </div>
 
             {/* Bulk Excel/CSV Importer */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-teal-600 bg-white shadow-2xs">
+              <div className="flex flex-col gap-2.5 border-b border-slate-100 bg-slate-50/70 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">
+                  <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
                     1-Click Weekly Stock Excel / CSV Upload
                   </h2>
-                  <p className="mt-1 text-xs text-slate-600">
+                  <p className="mt-0.5 text-[11px] text-slate-600">
                     {isHospital
                       ? "Hospital Mode active: include Manufacturer, BrandName, GenericSalt, PTR, PTC, and MRP columns."
                       : "Retail Mode active: export from Marg ERP / Vyapar / Excel and upload here."}
@@ -1366,13 +1498,13 @@ export function PharmacyDashboard({
                 <div className="flex flex-wrap gap-2">
                   <a
                     href={`/api/pharmacies/${pharmacy._id}/template`}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    <Download className="h-4 w-4" />
+                    <Download className="h-3.5 w-3.5" />
                     Download {isHospital ? "Hospital" : "Retail"} Template (.xlsx)
                   </a>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800">
-                    <Upload className="h-4 w-4" />
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-800">
+                    <Upload className="h-3.5 w-3.5" />
                     Upload CSV / Excel
                     <input
                       type="file"
@@ -1385,12 +1517,12 @@ export function PharmacyDashboard({
               </div>
 
               {parsedRows.length > 0 && (
-                <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50/70 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-sm font-semibold text-teal-900">
+                <div className="m-3.5 rounded-xl border border-teal-200 bg-teal-50/70 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="text-xs font-semibold text-teal-900">
                       Ready to publish {parsedRows.length} medicines
                     </div>
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <select
                         value={importMode}
                         onChange={(e) =>
@@ -1398,7 +1530,7 @@ export function PharmacyDashboard({
                             e.target.value === "append" ? "append" : "replace"
                           )
                         }
-                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium"
                       >
                         <option value="replace">
                           Replace Entire Stock List (Recommended)
@@ -1433,19 +1565,15 @@ export function PharmacyDashboard({
               )
             )}
             {canEditProfile && allowCustomFields && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="rounded-xl border border-slate-200 border-t-2 border-t-indigo-500 bg-white p-3.5 shadow-2xs">
+              <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                    <SlidersHorizontal className="h-4 w-4 text-teal-700" />
-                    Custom Medicine Inputs &amp; Excel Template Columns (Saved
-                    Per Store)
+                  <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600" />
+                    Custom Medicine Inputs &amp; Excel Template Columns
                   </h3>
-                  <p className="mt-0.5 text-xs text-slate-600">
-                    Add any extra fields your {isHospital ? "hospital" : "retail"}{" "}
-                    store needs (e.g., Batch No, Expiry Date, Rack No, HSN,
-                    Schedule). Saved automatically until changed and included in
-                    your downloadable Excel template.
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Add extra {isHospital ? "hospital" : "retail"} columns (Batch, Expiry, Rack, HSN) synced into your Excel template.
                   </p>
                 </div>
                 {savingFields && (
@@ -1560,12 +1688,12 @@ export function PharmacyDashboard({
             {/* Quick Add Single Medicine */}
             <form
               onSubmit={handleAddSingleMedicine}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              className="rounded-xl border border-slate-200 border-t-2 border-t-emerald-600 bg-white p-3.5 shadow-2xs"
             >
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
                 Quick Add Single Medicine
               </h3>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <input
                   required
                   placeholder="Brand Name *"
@@ -1573,7 +1701,7 @@ export function PharmacyDashboard({
                   onChange={(e) =>
                     setNewMed({ ...newMed, brandName: e.target.value })
                   }
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
                 <input
                   placeholder="Generic Salt / Molecule"
@@ -1581,7 +1709,7 @@ export function PharmacyDashboard({
                   onChange={(e) =>
                     setNewMed({ ...newMed, genericSalt: e.target.value })
                   }
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
                 <input
                   placeholder="Manufacturer"
@@ -1589,15 +1717,15 @@ export function PharmacyDashboard({
                   onChange={(e) =>
                     setNewMed({ ...newMed, manufacturer: e.target.value })
                   }
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
                 <input
-                  placeholder="Pack Size (e.g. Strip of 15 tablets)"
+                  placeholder="Pack Size (e.g. Strip of 15)"
                   value={newMed.packSize}
                   onChange={(e) =>
                     setNewMed({ ...newMed, packSize: e.target.value })
                   }
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
                 <input
                   placeholder="Category (e.g. Fever & Pain)"
@@ -1605,7 +1733,7 @@ export function PharmacyDashboard({
                   onChange={(e) =>
                     setNewMed({ ...newMed, category: e.target.value })
                   }
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
                 <input
                   type="number"
@@ -1615,7 +1743,7 @@ export function PharmacyDashboard({
                   onChange={(e) =>
                     setNewMed({ ...newMed, quantity: e.target.value })
                   }
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
                 <input
                   type="number"
@@ -1625,7 +1753,7 @@ export function PharmacyDashboard({
                   onChange={(e) =>
                     setNewMed({ ...newMed, mrp: e.target.value })
                   }
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
                 {isHospital && (
                   <>
@@ -1637,7 +1765,7 @@ export function PharmacyDashboard({
                       onChange={(e) =>
                         setNewMed({ ...newMed, ptr: e.target.value })
                       }
-                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                     />
                     <input
                       type="number"
@@ -1647,7 +1775,7 @@ export function PharmacyDashboard({
                       onChange={(e) =>
                         setNewMed({ ...newMed, ptc: e.target.value })
                       }
-                      className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                     />
                   </>
                 )}
@@ -1667,7 +1795,7 @@ export function PharmacyDashboard({
                         },
                       })
                     }
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                   />
                 ))}
                 <div className="flex gap-2">
@@ -1679,7 +1807,7 @@ export function PharmacyDashboard({
                         stockStatus: e.target.value as MedicineDTO["stockStatus"],
                       })
                     }
-                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                   >
                     <option value="IN_STOCK">In Stock</option>
                     <option value="LOW_STOCK">Low Stock</option>
@@ -1688,9 +1816,9 @@ export function PharmacyDashboard({
                   <button
                     type="submit"
                     disabled={saving}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800"
                   >
-                    <Plus className="h-4 w-4" />
+                    <Plus className="h-3.5 w-3.5" />
                     Add
                   </button>
                 </div>
@@ -1698,19 +1826,19 @@ export function PharmacyDashboard({
             </form>
 
             {/* Current Inventory Table */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-slate-700 bg-white shadow-2xs">
+              <div className="flex flex-col gap-2 border-b border-slate-100 bg-slate-50/70 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
                     Current Medicine Inventory ({filteredMedicines.length}
                     {inventoryQuery.trim() ? ` of ${medicines.length}` : ""})
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Adjust stock count or status inline, or click Edit to update brand, salt, pricing &amp; custom fields.
+                    Adjust stock inline or click Edit to update brand, salt, pricing &amp; custom fields.
                   </p>
                 </div>
-                <div className="relative w-full sm:w-64">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <div className="relative w-full sm:w-60">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   <input
                     type="search"
                     value={inventoryQuery}
@@ -1719,39 +1847,42 @@ export function PharmacyDashboard({
                       setInventoryPage(1);
                     }}
                     placeholder="Filter brand, salt, maker..."
-                    className="w-full rounded-lg border border-slate-300 py-1.5 pl-8 pr-3 text-xs focus:border-teal-600 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-white py-1 pl-8 pr-2.5 text-[11px] focus:border-teal-600 focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
+              <div className="overflow-x-auto px-3.5 pb-3 pt-2">
+              <table className="w-full border-collapse text-left text-[11px]">
                 <thead>
-                  <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500">
-                    <th className="py-2.5 pr-3">Brand</th>
-                    <th className="py-2.5 pr-3">Category</th>
-                    <th className="py-2.5 pr-3">Salt</th>
-                    <th className="py-2.5 pr-3">Manufacturer</th>
+                  <tr className="border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">
+                    <th className="py-2 pr-3">Brand</th>
+                    <th className="py-2 pr-3">Category</th>
+                    <th className="py-2 pr-3">Salt</th>
+                    <th className="py-2 pr-3">Manufacturer</th>
                     {isHospital && (
                       <>
-                        <th className="py-2.5 pr-3 text-right">PTR</th>
-                        <th className="py-2.5 pr-3 text-right">PTC</th>
+                        <th className="py-2 pr-3 text-right">PTR</th>
+                        <th className="py-2 pr-3 text-right">PTC</th>
                       </>
                     )}
-                    <th className="py-2.5 pr-3 text-right">MRP</th>
-                    <th className="py-2.5 pr-3 text-right">Stock Count</th>
+                    <th className="py-2 pr-3 text-right">MRP</th>
+                    <th className="py-2 pr-3 text-right">Stock Count</th>
                     {(pharmacy.medicineFields || []).map((f) => (
-                      <th key={f.key} className="py-2.5 pr-3">
+                      <th key={f.key} className="py-2 pr-3">
                         {f.label}
                       </th>
                     ))}
-                    <th className="py-2.5 pr-3">Status</th>
-                    <th className="py-2.5 text-right">Action</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {pagedMedicines.map((m) => (
-                    <tr key={m._id}>
+                    <tr
+                      key={m._id}
+                      className="transition-colors hover:bg-teal-100/70"
+                    >
                       <td className="py-2.5 pr-3 font-semibold text-slate-900">
                         {m.brandName}
                       </td>
@@ -1943,12 +2074,14 @@ export function PharmacyDashboard({
 
         {/* TAB 2: PROFILE, LICENCES & PHARMACISTS */}
         {tab === "profile" && (
-          <form onSubmit={handleSaveProfile} className="space-y-6">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h2 className="text-lg font-bold text-slate-900">
-                Licensed Store & Branding Details
-              </h2>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <form onSubmit={handleSaveProfile} className="space-y-4">
+            <div className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-teal-600 bg-white shadow-2xs">
+              <div className="border-b border-slate-100 bg-slate-50/70 px-3.5 py-2">
+                <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
+                  Licensed Store &amp; Branding Details
+                </h2>
+              </div>
+              <div className="grid gap-3 p-3.5 sm:grid-cols-2">
                 <div>
                   <label className="text-xs font-semibold text-slate-600">
                     Pharmacy / Firm Name
@@ -2106,6 +2239,11 @@ export function PharmacyDashboard({
                         <span className="font-normal text-slate-500">
                           {resolvedPlan.billingCycle}
                         </span>
+                        <span className="ml-1.5 text-xs font-semibold text-teal-800">
+                          {resolvedPlan.showSetupFee === true
+                            ? `(+ ${formatInr(resolvedPlan.setupFeeInr ?? 1999)} one-time setup • Physical QR Kit)`
+                            : "• Physical QR Kit included"}
+                        </span>
                       </p>
                       <p className="mt-0.5 text-xs text-slate-600">
                         Status:{" "}
@@ -2132,20 +2270,20 @@ export function PharmacyDashboard({
             </div>
 
             {/* Drug Licences */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-bold text-slate-900">
+            <div className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-amber-500 bg-white shadow-2xs">
+              <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-3.5 py-2">
+                <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
                   Drug Licences (Form 20 / 21 / 20B / 21B)
                 </h2>
                 <button
                   type="button"
                   onClick={addLicence}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold hover:bg-slate-50"
                 >
                   <Plus className="h-3.5 w-3.5" /> Add Licence
                 </button>
               </div>
-              <div className="mt-4 space-y-3">
+              <div className="space-y-2.5 p-3.5">
                 {pharmacy.licences.map((lic, idx) => (
                   <div
                     key={idx}
@@ -2249,21 +2387,21 @@ export function PharmacyDashboard({
             </div>
 
             {/* UPPC Pharmacists */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-                  <UserCheck className="h-5 w-5 text-teal-700" />
+            <div className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-indigo-600 bg-white shadow-2xs">
+              <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-3.5 py-2">
+                <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+                  <UserCheck className="h-4 w-4 text-indigo-600" />
                   UPPC Registered Pharmacists
                 </h2>
                 <button
                   type="button"
                   onClick={addPharmacist}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold hover:bg-slate-50"
                 >
                   <Plus className="h-3.5 w-3.5" /> Add Pharmacist
                 </button>
               </div>
-              <div className="mt-4 space-y-4">
+              <div className="space-y-3 p-3.5">
                 {pharmacy.pharmacists.map((ph, idx) => (
                   <div
                     key={idx}
@@ -2416,29 +2554,27 @@ export function PharmacyDashboard({
                 "Retail Pro"
               )
             ) : (
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-emerald-600 bg-white shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-3.5 py-2">
                 <div>
-                  <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-                    <FileText className="h-5 w-5 text-teal-700" />
+                  <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+                    <FileText className="h-4 w-4 text-emerald-600" />
                     Public Compliance Documents (Viewable by Visitors)
                   </h2>
-                  <p className="mt-0.5 text-xs text-slate-600">
-                    Upload any official PDF or image (Drug Licences, Pharmacist
-                    Certificates, Premises Photos, Hospital Authorizations) to
-                    display on your public website.
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Upload PDFs or images (Licences, UPPC Certificates, Premises Photos, Hospital Authorizations).
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={addDocument}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold hover:bg-slate-50"
                 >
                   <Plus className="h-3.5 w-3.5" /> Add Document
                 </button>
               </div>
 
-              <div className="mt-4 space-y-3">
+              <div className="space-y-2.5 p-3.5">
                 {(pharmacy.documents || []).length === 0 ? (
                   <p className="text-xs text-slate-500">
                     No extra documents uploaded yet. Click &ldquo;Add
@@ -2595,23 +2731,25 @@ export function PharmacyDashboard({
 
         {/* TAB 4: REMINDERS & LOGS */}
         {tab === "reminders" && (
-          <div className="space-y-6">
+          <div className="space-y-4">
             <PushReminderWidget pharmacyId={pharmacy._id} />
 
             <form
               onSubmit={handleSaveProfile}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-teal-600 bg-white shadow-2xs"
             >
-              <h3 className="text-base font-bold text-slate-900">
-                Email & WhatsApp Weekly Reminder Targets
-              </h3>
-              <p className="mt-1 text-xs text-slate-600">
-                Automated reminders fire on Day 5 and Day 7 if weekly stock is
-                not refreshed.
-              </p>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="border-b border-slate-100 bg-slate-50/70 px-3.5 py-2">
+                <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
+                  Email &amp; WhatsApp Weekly Reminder Targets
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Automated reminders fire on Day 5 and Day 7 if weekly stock is not refreshed.
+                </p>
+              </div>
+              <div className="p-3.5">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-xs font-semibold text-slate-600">
+                  <label className="text-[11px] font-semibold text-slate-600">
                     Reminder Email
                   </label>
                   <input
@@ -2624,11 +2762,11 @@ export function PharmacyDashboard({
                       })
                     }
                     placeholder="owner@pharmacy.in"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-600">
+                  <label className="text-[11px] font-semibold text-slate-600">
                     WhatsApp Number (with 91 country code)
                   </label>
                   <input
@@ -2641,7 +2779,7 @@ export function PharmacyDashboard({
                       })
                     }
                     placeholder="9198XXXXXXXX"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-400"
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs disabled:bg-slate-100 disabled:text-slate-400"
                   />
                   {!allowWhatsapp && (
                     <p className="mt-1 text-[11px] font-semibold text-amber-800">
@@ -2662,19 +2800,22 @@ export function PharmacyDashboard({
               <button
                 type="submit"
                 disabled={saving}
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
+                className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-teal-800"
               >
-                <Save className="h-4 w-4" />
+                <Save className="h-3.5 w-3.5" />
                 Save Reminder Channels
               </button>
+              </div>
             </form>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
-                <History className="h-5 w-5 text-slate-600" />
-                Weekly Update Audit Log
-              </h3>
-              <div className="mt-3 space-y-2 text-xs">
+            <div className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-slate-600 bg-white shadow-2xs">
+              <div className="border-b border-slate-100 bg-slate-50/70 px-3.5 py-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+                  <History className="h-3.5 w-3.5 text-slate-600" />
+                  Weekly Update Audit Log
+                </h3>
+              </div>
+              <div className="space-y-1.5 p-3.5 text-[11px]">
                 {logs.length === 0 ? (
                   <p className="text-slate-500">No update history yet.</p>
                 ) : (
@@ -2701,17 +2842,15 @@ export function PharmacyDashboard({
         {/* TAB 5: FULL OWNER ACTIVITY LOG */}
         {tab === "activity" && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-teal-600 bg-white shadow-2xs">
+              <div className="flex flex-col gap-2.5 border-b border-slate-100 bg-slate-50/70 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-                    <History className="h-5 w-5 text-teal-700" />
+                  <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+                    <History className="h-4 w-4 text-teal-700" />
                     Full Store Activity &amp; Change Log
                   </h2>
-                  <p className="mt-0.5 text-xs text-slate-600">
-                    Tracks every stock edit, Excel upload, profile update,
-                    licence/pharmacist change, document upload, custom field
-                    update, and admin action.
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Tracks stock edits, Excel uploads, profile updates, licences, documents &amp; admin actions.
                   </p>
                 </div>
 
@@ -2752,7 +2891,7 @@ export function PharmacyDashboard({
               </div>
 
               {/* Category Filters */}
-              <div className="mt-4 flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1.5 px-3.5 pt-3">
                 {[
                   { key: "all", label: "All Changes" },
                   { key: "stock", label: "Stock" },
@@ -2785,7 +2924,7 @@ export function PharmacyDashboard({
               </div>
 
               {/* Activity Timeline Table */}
-              <div className="mt-4 divide-y divide-slate-100">
+              <div className="mt-2 divide-y divide-slate-100 px-3.5 pb-3">
                 {activities.length === 0 ? (
                   <p className="py-10 text-center text-sm text-slate-500">
                     No activity recorded for this filter yet. Any updates you
@@ -2876,19 +3015,21 @@ export function PharmacyDashboard({
           )
         )}
         {tab === "users" && canManageUsers && allowTeamAccess && (
-          <div className="space-y-6">
+          <div className="space-y-4">
             <form
               onSubmit={handleAddStoreUser}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-teal-600 bg-white shadow-2xs"
             >
-              <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-                <Users className="h-5 w-5 text-teal-700" />
-                Add Admin / Staff Access for {pharmacy.name}
-              </h2>
-              <p className="mt-1 text-xs text-slate-600">
-                Grant dashboard login access to your co-owners, pharmacists, or
-                stock operators. They can only access this store.
-              </p>
+              <div className="border-b border-slate-100 bg-slate-50/70 px-3.5 py-2">
+                <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-slate-900">
+                  <Users className="h-4 w-4 text-teal-700" />
+                  Add Admin / Staff Access for {pharmacy.name}
+                </h2>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Grant dashboard login access to co-owners, pharmacists, or stock operators for this store only.
+                </p>
+              </div>
+              <div className="p-3.5">
 
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <input
@@ -3028,11 +3169,12 @@ export function PharmacyDashboard({
                   Add User Access
                 </button>
               </div>
+              </div>
             </form>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-slate-900">
+            <div className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-slate-700 bg-white shadow-2xs">
+              <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-3.5 py-2">
+                <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
                   Authorized Store Users ({storeUsers.length})
                 </h3>
                 <button
@@ -3048,7 +3190,7 @@ export function PharmacyDashboard({
                 </button>
               </div>
 
-              <div className="mt-4 divide-y divide-slate-100">
+              <div className="divide-y divide-slate-100 px-3.5 py-2">
                 {storeUsers.length === 0 ? (
                   <p className="py-8 text-center text-sm text-slate-500">
                     {loadingUsers
@@ -3191,11 +3333,161 @@ export function PharmacyDashboard({
           </div>
         )}
 
+        {/* TAB: STORE REVIEWS MANAGEMENT */}
+        {tab === "reviews" && canEditProfile && (
+          <div className="overflow-hidden rounded-xl border border-slate-200 border-t-2 border-t-amber-500 bg-white shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-slate-50/70 px-3.5 py-2.5">
+              <div>
+                <h2 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
+                  Customer Reviews ({storeReviews.length})
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Approve, hide, or remove visitor reviews before they appear on your public store page.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(["all", "pending", "approved", "hidden"] as const).map(
+                  (statusKey) => (
+                    <button
+                      key={statusKey}
+                      type="button"
+                      onClick={() => setReviewFilter(statusKey)}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold capitalize transition ${
+                        reviewFilter === statusKey
+                          ? "bg-teal-700 text-white"
+                          : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      {statusKey}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            <div className="p-3.5">
+            {loadingReviews ? (
+              <div className="flex items-center justify-center py-8 text-xs text-slate-500">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading reviews...
+              </div>
+            ) : storeReviews.filter((r) =>
+                reviewFilter === "all" ? true : r.status === reviewFilter
+              ).length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 py-8 text-center text-xs text-slate-500">
+                No reviews in this filter yet.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {storeReviews
+                  .filter((r) =>
+                    reviewFilter === "all" ? true : r.status === reviewFilter
+                  )
+                  .map((rev) => (
+                    <div
+                      key={rev._id}
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-slate-900">
+                            {rev.reviewerName}
+                          </span>
+                          {rev.reviewerSubtitle && (
+                            <span className="text-xs text-slate-500">
+                              • {rev.reviewerSubtitle}
+                            </span>
+                          )}
+                          <span className="font-mono text-xs font-bold text-amber-600">
+                            {"★".repeat(rev.rating)}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              rev.status === "approved"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : rev.status === "pending"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {rev.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-700">{rev.comment}</p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        {rev.status !== "approved" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleUpdateReviewStatus(rev._id, "approved")
+                            }
+                            className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {rev.status !== "hidden" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleUpdateReviewStatus(rev._id, "hidden")
+                            }
+                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            Hide
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteReview(rev._id)}
+                          aria-label={`Delete review by ${rev.reviewerName}`}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+            </div>
+          </div>
+        )}
+
         {/* TAB 7: MY PROFILE & ROLE PERMISSIONS */}
         {tab === "account" && (
-          <div className="grid gap-6 lg:grid-cols-12">
+          <div className="space-y-4">
+            {/* Compliance Status & Public URL (Profile Only) */}
+            <div
+              className={`print:hidden flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-l-4 px-3.5 py-2.5 text-xs shadow-2xs ${badge.tone}`}
+            >
+              <div className="flex items-center gap-2 font-bold">
+                {badge.isOverdue ? (
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                )}
+                <span>{badge.label}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
+                <span>
+                  Public URL:{" "}
+                  <strong className="font-mono break-all">{officialUrl}</strong>
+                </span>
+                <Link
+                  href={publicHref}
+                  target="_blank"
+                  className="inline-flex items-center gap-1 rounded-md border border-current/25 bg-white/80 px-2 py-0.5 text-[10px] font-bold hover:bg-white"
+                >
+                  Open <ExternalLink className="h-3 w-3" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-12">
             {/* Profile Summary & Permissions */}
-            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+            <div className="space-y-3.5 rounded-xl border border-slate-200 border-t-2 border-t-teal-600 bg-white p-4 shadow-2xs lg:col-span-7">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
                 <div className="flex items-center gap-3.5">
                   <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-lg font-black text-white">
@@ -3254,8 +3546,12 @@ export function PharmacyDashboard({
                       Store Subscription Plan (Administered by Super-Admin)
                     </p>
                     <p className="mt-0.5 text-sm font-extrabold text-slate-900">
-                      {resolvedPlan.name} ({formatInr(resolvedPlan.priceInr)}{" "}
-                      {resolvedPlan.billingCycle})
+                      {resolvedPlan.name} (
+                      {resolvedPlan.showSetupFee === true
+                        ? `${formatInr(resolvedPlan.setupFeeInr ?? 1999)} setup + `
+                        : ""}
+                      {formatInr(resolvedPlan.priceInr)}{" "}
+                      {resolvedPlan.billingCycle} • Physical QR Kit)
                     </p>
                   </div>
                   <span
@@ -3347,13 +3643,13 @@ export function PharmacyDashboard({
             {/* Self Profile & Password Update */}
             <form
               onSubmit={handleSaveMyAccount}
-              className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
+              className="space-y-3.5 rounded-xl border border-slate-200 border-t-2 border-t-slate-800 bg-white p-4 shadow-2xs lg:col-span-5"
             >
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">
+                <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-900">
                   Update My Profile &amp; Password
                 </h3>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-0.5 text-[11px] text-slate-500">
                   Keep your display name and login password up to date.
                 </p>
               </div>
@@ -3384,31 +3680,107 @@ export function PharmacyDashboard({
 
               <div className="border-t border-slate-100 pt-3">
                 <p className="text-xs font-bold text-slate-800">
-                  Change Password (Optional)
+                  Change Password (Email OTP Required)
                 </p>
                 <div className="mt-2 space-y-2.5">
-                  <input
-                    type="password"
-                    value={currentPasswordInput}
-                    onChange={(e) => setCurrentPasswordInput(e.target.value)}
-                    placeholder="Current password"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
-                  <input
-                    type="password"
-                    minLength={6}
-                    value={newPasswordInput}
-                    onChange={(e) => setNewPasswordInput(e.target.value)}
-                    placeholder="New password (min 6 chars)"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showCurrentPassword ? "text" : "password"}
+                      value={currentPasswordInput}
+                      onChange={(e) => setCurrentPasswordInput(e.target.value)}
+                      placeholder="Current password"
+                      className="w-full rounded-xl border border-slate-300 py-2 pl-3 pr-9 text-sm"
+                    />
+                    <button
+                      type="button"
+                      aria-label={
+                        showCurrentPassword
+                          ? "Hide current password"
+                          : "Show current password"
+                      }
+                      onClick={() => setShowCurrentPassword((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    >
+                      {showCurrentPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showNewPassword ? "text" : "password"}
+                      minLength={6}
+                      value={newPasswordInput}
+                      onChange={(e) => setNewPasswordInput(e.target.value)}
+                      placeholder="New password (min 6 chars)"
+                      className="w-full rounded-xl border border-slate-300 py-2 pl-3 pr-9 text-sm"
+                    />
+                    <button
+                      type="button"
+                      aria-label={
+                        showNewPassword ? "Hide new password" : "Show new password"
+                      }
+                      onClick={() => setShowNewPassword((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    >
+                      {showNewPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="rounded-xl border border-teal-200/80 bg-teal-50/50 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-teal-900">
+                        Verify via Email OTP
+                      </span>
+                      <button
+                        type="button"
+                        disabled={sendingOtp || otpCooldown > 0}
+                        onClick={() => void handleSendPasswordOtp()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3 py-1 text-[11px] font-bold text-white transition hover:bg-teal-800 disabled:opacity-55"
+                      >
+                        {sendingOtp ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Mail className="h-3 w-3" />
+                        )}
+                        {otpCooldown > 0
+                          ? `Resend (${otpCooldown}s)`
+                          : otpSentTo
+                            ? "Resend OTP"
+                            : "Send OTP to Email"}
+                      </button>
+                    </div>
+                    {otpSentTo && (
+                      <p className="mt-1 text-[10px] font-semibold text-emerald-700">
+                        OTP sent to {otpSentTo} (valid for 10 min)
+                      </p>
+                    )}
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required={Boolean(newPasswordInput)}
+                      value={passwordOtpInput}
+                      onChange={(e) =>
+                        setPasswordOtpInput(e.target.value.replace(/\D/g, ""))
+                      }
+                      placeholder="Enter 6-digit OTP from your email"
+                      className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs tracking-widest focus:border-teal-600 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
               <button
                 type="submit"
                 disabled={savingAccount}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
               >
                 {savingAccount ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -3418,11 +3790,13 @@ export function PharmacyDashboard({
                 Save My Profile
               </button>
             </form>
+            </div>
           </div>
         )}
-          </div>
         </div>
-      </main>
+          </div>
+        </main>
+      </div>
 
       {editingMed && (
         <div
@@ -3433,7 +3807,7 @@ export function PharmacyDashboard({
         >
           <form
             onSubmit={handleSaveEditMedicine}
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl sm:p-6"
+            className="animate-modal-pop max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl sm:p-6"
           >
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div>

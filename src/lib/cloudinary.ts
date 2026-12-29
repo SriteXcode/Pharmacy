@@ -44,10 +44,18 @@ export function normalizeDisplayImageUrl(url: string): string {
   if (
     trimmed.includes("res.cloudinary.com/") &&
     trimmed.includes("/image/upload/") &&
-    !trimmed.includes("/image/upload/f_") &&
-    !trimmed.toLowerCase().endsWith(".pdf")
+    !trimmed.toLowerCase().endsWith(".pdf") &&
+    !trimmed.toLowerCase().endsWith(".svg")
   ) {
-    return trimmed.replace("/image/upload/", "/image/upload/f_auto,q_auto/");
+    if (trimmed.includes("/image/upload/f_auto,q_auto/")) {
+      return trimmed.replace(
+        "/image/upload/f_auto,q_auto/",
+        "/image/upload/f_webp,q_auto/"
+      );
+    }
+    if (!trimmed.includes("/image/upload/f_") && !trimmed.toLowerCase().endsWith(".webp")) {
+      return trimmed.replace("/image/upload/", "/image/upload/f_webp,q_auto/");
+    }
   }
   return trimmed;
 }

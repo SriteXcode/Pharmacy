@@ -2,20 +2,27 @@ import { cacheLife, cacheTag, revalidateTag } from "next/cache";
 import { connectDB } from "@/lib/db";
 import { Pharmacy, type PharmacyDocument } from "@/models/Pharmacy";
 import { ensureDefaultPlans } from "@/models/PlanConfig";
+import { ensurePricingDisplaySettings } from "@/models/PricingDisplayConfig";
+import { Review, type ReviewDocument } from "@/models/Review";
 import {
   loadPublicPharmacyStockPage,
   serializePharmacy,
 } from "@/lib/serializers";
-import { DEFAULT_PLANS, type PlanDTO } from "@/lib/plans";
+import {
+  DEFAULT_PLANS,
+  DEFAULT_PRICING_DISPLAY_SETTINGS,
+  type PlanDTO,
+  type PricingDisplaySettingsDTO,
+} from "@/lib/plans";
 import { redisDel, redisGet, redisSet } from "@/lib/redis";
-import type { MedicineDTO, PharmacyDTO } from "@/types/pharmacy";
+import type { MedicineDTO, PharmacyDTO, ReviewDTO } from "@/types/pharmacy";
 
 export async function getCachedPlans(): Promise<PlanDTO[]> {
   "use cache";
   cacheLife("minutes");
   cacheTag("plans");
 
-  const redisKey = "cache:plans";
+  const redisKey = "cache:plans:v6";
   const cached = await redisGet<PlanDTO[]>(redisKey);
   if (cached && cached.length > 0) return cached;
 
@@ -25,6 +32,24 @@ export async function getCachedPlans(): Promise<PlanDTO[]> {
     return plans;
   } catch {
     return DEFAULT_PLANS;
+  }
+}
+
+export async function getCachedPricingDisplaySettings(): Promise<PricingDisplaySettingsDTO> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("plans");
+
+  const redisKey = "cache:pricing-display:v3";
+  const cached = await redisGet<PricingDisplaySettingsDTO>(redisKey);
+  if (cached) return cached;
+
+  try {
+    const settings = await ensurePricingDisplaySettings();
+    await redisSet(redisKey, settings, 180);
+    return settings;
+  } catch {
+    return DEFAULT_PRICING_DISPLAY_SETTINGS;
   }
 }
 
@@ -156,7 +181,17 @@ export async function getCachedPublicStockPage(
 
 export async function invalidatePlansCache(): Promise<void> {
   revalidateTag("plans", { expire: 0 });
-  await redisDel("cache:plans");
+  await redisDel(
+    "cache:plans",
+    "cache:plans:v2",
+    "cache:plans:v3",
+    "cache:plans:v4",
+    "cache:plans:v5",
+    "cache:plans:v6",
+    "cache:pricing-display:v1",
+    "cache:pricing-display:v2",
+    "cache:pricing-display:v3"
+  );
 }
 
 export async function invalidatePharmacyCache(input: {
@@ -169,10 +204,12 @@ export async function invalidatePharmacyCache(input: {
 
   if (input.pharmacyId) {
     tags.add(`pharmacy-stock-${input.pharmacyId}`);
+    tags.add(`pharmacy-reviews-${input.pharmacyId}`);
     redisKeys.push(
       `cache:stock:${input.pharmacyId}:8`,
       `cache:stock:${input.pharmacyId}:50`,
-      `cache:stock:${input.pharmacyId}:200`
+      `cache:stock:${input.pharmacyId}:200`,
+      `cache:pharmacy-reviews:${input.pharmacyId}`
     );
   }
   if (input.slug) {
@@ -197,4 +234,72 @@ export async function invalidatePharmacyCache(input: {
     revalidateTag(tag, { expire: 0 });
   }
   await redisDel(...redisKeys);
+}
+
+function serializeCachedReview(doc: ReviewDocument): ReviewDTO {
+  return {
+    _id: doc._id.toString(),
+    pharmacyId: doc.pharmacyId ? doc.pharmacyId.toString() : null,
+    reviewerName: doc.reviewerName,
+    reviewerSubtitle: doc.reviewerSubtitle || "",
+    rating: Number(doc.rating) || 5,
+    comment: doc.comment,
+    status: doc.status,
+    createdAt: doc.createdAt
+      ? new Date(doc.createdAt).toISOString()
+      : new Date().toISOString(),
+  };
+}
+
+export async function getCachedPlatformReviews(): Promise<ReviewDTO[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("platform-reviews");
+
+  const redisKey = "cache:platform-reviews";
+  const cached = await redisGet<ReviewDTO[]>(redisKey);
+  if (cached) return cached;
+
+  try {
+    await connectDB();
+    const docs = await Review.find({ pharmacyId: null, status: "approved" })
+      .sort({ createdAt: -1 })
+      .limit(24)
+      .lean<ReviewDocument[]>();
+    const serialized = docs.map(serializeCachedReview);
+    await redisSet(redisKey, serialized, 120);
+    return serialized;
+  } catch {
+    return [];
+  }
+}
+
+export async function getCachedPharmacyReviews(
+  pharmacyId: string
+): Promise<ReviewDTO[]> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(`pharmacy-reviews-${pharmacyId}`);
+
+  const redisKey = `cache:pharmacy-reviews:${pharmacyId}`;
+  const cached = await redisGet<ReviewDTO[]>(redisKey);
+  if (cached) return cached;
+
+  try {
+    await connectDB();
+    const docs = await Review.find({ pharmacyId, status: "approved" })
+      .sort({ createdAt: -1 })
+      .limit(24)
+      .lean<ReviewDocument[]>();
+    const serialized = docs.map(serializeCachedReview);
+    await redisSet(redisKey, serialized, 120);
+    return serialized;
+  } catch {
+    return [];
+  }
+}
+
+export async function invalidatePlatformReviewsCache(): Promise<void> {
+  revalidateTag("platform-reviews", { expire: 0 });
+  await redisDel("cache:platform-reviews");
 }

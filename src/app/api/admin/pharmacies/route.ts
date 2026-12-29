@@ -8,6 +8,7 @@ import { OnboardingLead } from "@/models/OnboardingLead";
 import { getComplianceStatus, getPharmacyPublicUrl } from "@/lib/tenant";
 import { serializePharmacy } from "@/lib/serializers";
 import { invalidatePharmacyCache } from "@/lib/cached-data";
+import { sendWelcomeRegistrationEmail } from "@/lib/mailer";
 import type { PlanStatusKey, PlanTierKey } from "@/lib/plans";
 
 export async function GET() {
@@ -255,6 +256,19 @@ export async function POST(request: Request) {
       pharmacyId: pharmacy._id,
     });
 
+    const publicUrl = getPharmacyPublicUrl(pharmacy);
+    const welcomeRes = await sendWelcomeRegistrationEmail({
+      to: ownerEmail,
+      recipientName: pharmacy.proprietorName || pharmacy.name,
+      storeName: pharmacy.name,
+      publicUrl,
+      dashboardUrl: `${publicUrl}/dashboard`,
+      loginEmail: ownerEmail,
+      password: ownerPassword,
+      roleLabel: "Store Owner (Admin)",
+      isTrial: planStatus === "trial",
+    });
+
     await invalidatePharmacyCache({
       pharmacyId: pharmacy._id.toString(),
       slug: pharmacy.slug,
@@ -265,8 +279,10 @@ export async function POST(request: Request) {
       {
         pharmacy: {
           ...serializePharmacy(pharmacy.toObject() as PharmacyDocument),
-          publicUrl: getPharmacyPublicUrl(pharmacy),
+          publicUrl,
         },
+        welcomeEmailSent: welcomeRes.sent,
+        welcomeEmailNote: welcomeRes.skippedReason,
       },
       { status: 201 }
     );

@@ -25,11 +25,30 @@ const PlanConfigSchema = new Schema(
       unique: true,
     },
     name: { type: String, required: true, trim: true },
+    setupFeeInr: { type: Number, default: 1999, min: 0 },
+    setupFeeLabel: {
+      type: String,
+      default: "one-time setup • Physical QR Kit included",
+      trim: true,
+    },
+    kitBadgeText: {
+      type: String,
+      default: "Physical QR Kit included",
+      trim: true,
+    },
+    showKitBadge: { type: Boolean, default: true },
     priceInr: { type: Number, required: true, min: 0 },
-    billingCycle: { type: String, default: "per year", trim: true },
+    billingCycle: { type: String, default: "per month", trim: true },
     tagline: { type: String, default: "", trim: true },
     recommendedFor: { type: String, default: "", trim: true },
+    ctaLabel: { type: String, default: "", trim: true },
+    tableCtaLabel: { type: String, default: "", trim: true },
+    tableSetupLabel: { type: String, default: "setup", trim: true },
     isPopular: { type: Boolean, default: false },
+    isVisible: { type: Boolean, default: true },
+    showSetupFee: { type: Boolean, default: false },
+    showHighlights: { type: Boolean, default: true },
+    showTagline: { type: Boolean, default: true },
     highlights: { type: [String], default: [] },
     features: { type: PlanFeaturesSchema, required: true },
   },
@@ -45,15 +64,41 @@ export const PlanConfig: Model<PlanConfigDocument> =
   mongoose.model<PlanConfigDocument>("PlanConfig", PlanConfigSchema);
 
 export function serializePlan(doc: PlanConfigDocument): PlanDTO {
+  const fallbackDef =
+    DEFAULT_PLANS.find((p) => p.tier === doc.tier) || DEFAULT_PLANS[0];
   return {
     _id: doc._id.toString(),
     tier: doc.tier as PlanTierKey,
     name: doc.name,
+    setupFeeInr:
+      typeof doc.setupFeeInr === "number"
+        ? doc.setupFeeInr
+        : fallbackDef.setupFeeInr,
+    setupFeeLabel:
+      doc.setupFeeLabel ||
+      fallbackDef.setupFeeLabel ||
+      "one-time setup • Physical QR Kit included",
+    kitBadgeText:
+      doc.kitBadgeText !== undefined
+        ? doc.kitBadgeText
+        : fallbackDef.kitBadgeText || "Physical QR Kit included",
+    showKitBadge: doc.showKitBadge !== false,
     priceInr: doc.priceInr,
-    billingCycle: doc.billingCycle || "per year",
+    billingCycle: doc.billingCycle || "per month",
     tagline: doc.tagline || "",
     recommendedFor: doc.recommendedFor || "",
+    ctaLabel: doc.ctaLabel || fallbackDef.ctaLabel || `Choose ${doc.name}`,
+    tableCtaLabel:
+      doc.tableCtaLabel ||
+      fallbackDef.tableCtaLabel ||
+      `Select ${doc.name.split(" ")[0]}`,
+    tableSetupLabel:
+      doc.tableSetupLabel || fallbackDef.tableSetupLabel || "setup",
     isPopular: Boolean(doc.isPopular),
+    isVisible: doc.isVisible !== false,
+    showSetupFee: doc.showSetupFee === true,
+    showHighlights: doc.showHighlights !== false,
+    showTagline: doc.showTagline !== false,
     highlights: Array.isArray(doc.highlights) ? doc.highlights : [],
     features: {
       customDomain: Boolean(doc.features?.customDomain),
@@ -79,14 +124,32 @@ export async function ensureDefaultPlans(): Promise<PlanDTO[]> {
   try {
     await connectDB();
     const existing = await PlanConfig.find().lean<PlanConfigDocument[]>();
-    const existingTiers = new Set(existing.map((p) => p.tier));
+    const existingByTier = new Map(existing.map((p) => [p.tier, p]));
 
     for (const def of DEFAULT_PLANS) {
-      if (!existingTiers.has(def.tier)) {
+      const current = existingByTier.get(def.tier);
+      if (!current) {
         await PlanConfig.updateOne(
           { tier: def.tier },
           { $setOnInsert: def },
           { upsert: true }
+        );
+      } else if (
+        current.setupFeeInr === undefined &&
+        (current.billingCycle === "per year" || !current.billingCycle)
+      ) {
+        // One-time migration from legacy annual plans to setup + monthly + physical QR kit
+        await PlanConfig.updateOne(
+          { tier: def.tier },
+          {
+            $set: {
+              setupFeeInr: def.setupFeeInr,
+              priceInr: def.priceInr,
+              billingCycle: def.billingCycle,
+              tagline: def.tagline,
+              highlights: def.highlights,
+            },
+          }
         );
       }
     }

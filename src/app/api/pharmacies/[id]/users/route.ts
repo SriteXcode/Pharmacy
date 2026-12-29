@@ -9,6 +9,8 @@ import { User, type UserDocument } from "@/models/User";
 import { Pharmacy, type PharmacyDocument } from "@/models/Pharmacy";
 import { recordActivity } from "@/lib/activity";
 import { assertPharmacyFeature } from "@/lib/plan-guard";
+import { getPharmacyPublicUrl } from "@/lib/tenant";
+import { sendWelcomeRegistrationEmail } from "@/lib/mailer";
 import type { StoreUserDTO } from "@/types/pharmacy";
 
 function serializeStoreUser(u: UserDocument): StoreUserDTO {
@@ -145,8 +147,29 @@ export async function POST(
       details: { userId: created._id.toString(), email, role, accessLevel },
     });
 
+    const publicUrl = getPharmacyPublicUrl(pharmacy);
+    const welcomeRes = await sendWelcomeRegistrationEmail({
+      to: email,
+      recipientName: name,
+      storeName: pharmacy.name,
+      publicUrl,
+      dashboardUrl: `${publicUrl}/dashboard`,
+      loginEmail: email,
+      password,
+      roleLabel:
+        role === "owner"
+          ? "Store Admin (Owner)"
+          : accessLevel === "stock_only"
+            ? "Store Staff (Stock & QR Only)"
+            : "Store Staff (Full Store Access)",
+    });
+
     return NextResponse.json(
-      { user: serializeStoreUser(created.toObject() as UserDocument) },
+      {
+        user: serializeStoreUser(created.toObject() as UserDocument),
+        welcomeEmailSent: welcomeRes.sent,
+        welcomeEmailNote: welcomeRes.skippedReason,
+      },
       { status: 201 }
     );
   } catch (err) {

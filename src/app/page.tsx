@@ -1,5 +1,10 @@
 import type { Metadata } from "next";
-import { getCachedHomeDemoSlugs, getCachedPlans } from "@/lib/cached-data";
+import {
+  getCachedHomeDemoSlugs,
+  getCachedPlans,
+  getCachedPlatformReviews,
+  getCachedPricingDisplaySettings,
+} from "@/lib/cached-data";
 import { PlatformLandingPage } from "@/components/PlatformLandingPage";
 
 export const metadata: Metadata = {
@@ -14,16 +19,25 @@ export const metadata: Metadata = {
 };
 
 export default async function HomePage() {
-  const [plans, { retailDemoSlug, hospitalDemoSlug }] = await Promise.all([
+  const [
+    plans,
+    pricingDisplaySettings,
+    { retailDemoSlug, hospitalDemoSlug },
+    platformReviews,
+  ] = await Promise.all([
     getCachedPlans(),
+    getCachedPricingDisplaySettings(),
     getCachedHomeDemoSlugs(),
+    getCachedPlatformReviews(),
   ]);
 
   return (
     <PlatformLandingPage
       plans={plans}
+      pricingDisplaySettings={pricingDisplaySettings}
       retailDemoSlug={retailDemoSlug}
       hospitalDemoSlug={hospitalDemoSlug}
+      initialReviews={platformReviews}
     />
   );
 }

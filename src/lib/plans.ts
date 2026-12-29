@@ -26,14 +26,99 @@ export interface PlanDTO {
   _id?: string;
   tier: PlanTierKey;
   name: string;
+  setupFeeInr: number;
+  setupFeeLabel?: string;
+  kitBadgeText?: string;
+  showKitBadge?: boolean;
   priceInr: number;
   billingCycle: string;
   tagline: string;
   recommendedFor: string;
+  ctaLabel?: string;
+  tableCtaLabel?: string;
+  tableSetupLabel?: string;
   isPopular: boolean;
+  isVisible?: boolean;
+  showSetupFee?: boolean;
+  showHighlights?: boolean;
+  showTagline?: boolean;
   highlights: string[];
   features: PlanFeaturesMap;
 }
+
+export interface CoreComparisonRow {
+  id: string;
+  label: string;
+  visible: boolean;
+}
+
+export interface PricingDisplaySettingsDTO {
+  showSection: boolean;
+  showPricingCards: boolean;
+  showComparisonTable: boolean;
+  showCoreRows: boolean;
+  showProRows: boolean;
+  showFeatureDescriptions: boolean;
+  showTableFooterCta: boolean;
+  showSetupCharges?: boolean;
+  sectionBadgeText?: string;
+  sectionTitle?: string;
+  sectionSubtitle?: string;
+  tableFeatureHeading?: string;
+  coreFeatures: CoreComparisonRow[];
+  hiddenProFeatureKeys: PlanFeatureKey[];
+}
+
+export const DEFAULT_CORE_COMPARISON_ROWS: CoreComparisonRow[] = [
+  {
+    id: "core_open_web",
+    label: "Open Public Webpage (No Login / EN + HI)",
+    visible: true,
+  },
+  {
+    id: "core_licence_profile",
+    label: "Drug Licence, Premises & Pharmacist Profile",
+    visible: true,
+  },
+  {
+    id: "core_weekly_stock",
+    label: "Weekly Medicine Stock & Standard Excel Import",
+    visible: true,
+  },
+  {
+    id: "core_physical_qr",
+    label: "Physical Counter QR Kit (Standee + Stickers) + Printable QR",
+    visible: true,
+  },
+  {
+    id: "core_push_email",
+    label: "Free Phone Push (VAPID) & Email Reminders",
+    visible: true,
+  },
+  {
+    id: "core_activity_log",
+    label: "Owner Activity Log & Profile Management",
+    visible: true,
+  },
+];
+
+export const DEFAULT_PRICING_DISPLAY_SETTINGS: PricingDisplaySettingsDTO = {
+  showSection: true,
+  showPricingCards: true,
+  showComparisonTable: true,
+  showCoreRows: true,
+  showProRows: true,
+  showFeatureDescriptions: true,
+  showTableFooterCta: true,
+  showSetupCharges: false,
+  sectionBadgeText: "Monthly Plans + Physical QR Kit",
+  sectionTitle: "Simple Monthly Plans",
+  sectionSubtitle:
+    "Affordable monthly compliance plans (Physical QR Kit included). Upgrade anytime.",
+  tableFeatureHeading: "Feature Comparison",
+  coreFeatures: DEFAULT_CORE_COMPARISON_ROWS,
+  hiddenProFeatureKeys: [],
+};
 
 export const PLAN_FEATURE_META: {
   key: PlanFeatureKey;
@@ -101,17 +186,28 @@ export const DEFAULT_PLANS: PlanDTO[] = [
   {
     tier: "retail_basic",
     name: "Retail Basic",
-    priceInr: 1999,
-    billingCycle: "per year",
-    tagline: "Essential UP FSDA Circular 3208 compliance for retail stores",
+    setupFeeInr: 1999,
+    setupFeeLabel: "one-time setup • Physical QR Kit included",
+    kitBadgeText: "Physical QR Kit included",
+    showKitBadge: true,
+    priceInr: 199,
+    billingCycle: "per month",
+    tagline: "Essential UP FSDA Circular 3208 compliance with Physical QR Kit",
     recommendedFor: "Single Retail Medical Store",
+    ctaLabel: "Choose Retail Basic",
+    tableCtaLabel: "Select Retail Basic",
+    tableSetupLabel: "setup",
     isPopular: false,
+    isVisible: true,
+    showSetupFee: false,
+    showHighlights: true,
+    showTagline: true,
     highlights: [
+      "Physical QR Kit (Counter Standee + QR Sticker) included",
       "Zero-login public webpage (English + हिन्दी)",
       "Dedicated subdomain (store.yourdomain.in)",
       "Drug Licence, Premises & UPPC Pharmacist display",
       "Weekly Medicine Stock Portal + standard Excel import",
-      "Printable A4/A5 Billing Counter QR Standee",
       "Free Phone Push (VAPID) & Email weekly reminders",
       "1 Owner Dashboard login + Store Activity Log",
     ],
@@ -129,13 +225,24 @@ export const DEFAULT_PLANS: PlanDTO[] = [
   {
     tier: "retail_pro",
     name: "Retail Pro",
-    priceInr: 3499,
-    billingCycle: "per year",
+    setupFeeInr: 1999,
+    setupFeeLabel: "one-time setup • Physical QR Kit included",
+    kitBadgeText: "Physical QR Kit included",
+    showKitBadge: true,
+    priceInr: 349,
+    billingCycle: "per month",
     tagline: "Custom domain, documents vault, staff access & WhatsApp reminders",
     recommendedFor: "Growing Retail Pharmacies & Busy Counters",
+    ctaLabel: "Choose Retail Pro",
+    tableCtaLabel: "Select Retail Pro",
+    tableSetupLabel: "setup",
     isPopular: true,
+    isVisible: true,
+    showSetupFee: false,
+    showHighlights: true,
+    showTagline: true,
     highlights: [
-      "Everything in Retail Basic included",
+      "Everything in Retail Basic + Physical QR Kit",
       "Custom Domain support (yourstore.in) with SSL",
       "Full Compliance Document Vault (PDF & images)",
       "Custom Medicine Columns & Saved Excel Template",
@@ -157,13 +264,24 @@ export const DEFAULT_PLANS: PlanDTO[] = [
   {
     tier: "hospital_pro",
     name: "Hospital Compliance Pro",
-    priceInr: 5999,
-    billingCycle: "per year",
+    setupFeeInr: 1999,
+    setupFeeLabel: "one-time setup • Physical QR Kit included",
+    kitBadgeText: "Physical QR Kit included",
+    showKitBadge: true,
+    priceInr: 599,
+    billingCycle: "per month",
     tagline: "Complete UP FSDA Rule 6 PTR/PTC/MRP disclosure & custom branding",
     recommendedFor: "Hospital & Nursing Home Indoor Pharmacies",
+    ctaLabel: "Choose Hospital Compliance Pro",
+    tableCtaLabel: "Select Hospital",
+    tableSetupLabel: "setup",
     isPopular: false,
+    isVisible: true,
+    showSetupFee: false,
+    showHighlights: true,
+    showTagline: true,
     highlights: [
-      "Everything in Retail Pro included",
+      "Everything in Retail Pro + Physical QR Kit",
       "Hospital Mode: Manufacturer, Brand, Salt, PTR, PTC & MRP",
       "Multi-Pharmacist on-duty shift switcher",
       "Custom 7-Color Brand Palette crafted by support",

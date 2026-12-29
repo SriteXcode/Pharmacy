@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 interface ScrollRevealProps {
   children: ReactNode;
@@ -14,7 +16,6 @@ export function ScrollReveal({
   delayMs = 0,
 }: ScrollRevealProps) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [visible, setVisible] = useState(false);
 
   useEffect(() => {
     const node = ref.current;
@@ -24,35 +25,79 @@ export function ScrollReveal({
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    if (prefersReduced || !("IntersectionObserver" in window)) {
-      const raf = requestAnimationFrame(() => setVisible(true));
-      return () => cancelAnimationFrame(raf);
+    if (prefersReduced) {
+      node.style.opacity = "1";
+      node.style.transform = "none";
+      return;
     }
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setVisible(true);
-            observer.unobserve(entry.target);
-          }
-        }
-      },
-      { threshold: 0.06, rootMargin: "0px 0px -24px 0px" }
-    );
+    gsap.registerPlugin(ScrollTrigger);
 
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        node,
+        { opacity: 0, y: 28 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.72,
+          delay: delayMs > 0 ? delayMs / 1000 : 0,
+          ease: "power3.out",
+          clearProps: "transform",
+          scrollTrigger: {
+            trigger: node,
+            start: "top 88%",
+            once: true,
+          },
+        }
+      );
+
+      const staggerCards = node.querySelectorAll<HTMLElement>(".gsap-card");
+      if (staggerCards.length > 0) {
+        gsap.fromTo(
+          staggerCards,
+          { opacity: 0, y: 20, scale: 0.98 },
+          {
+            opacity: 1,
+            y: 0,
+            scale: 1,
+            duration: 0.55,
+            stagger: 0.08,
+            ease: "power2.out",
+            clearProps: "transform",
+            scrollTrigger: {
+              trigger: node,
+              start: "top 85%",
+              once: true,
+            },
+          }
+        );
+      }
+
+      const parallaxMedia = node.querySelectorAll<HTMLElement>(".gsap-parallax");
+      if (parallaxMedia.length > 0) {
+        gsap.fromTo(
+          parallaxMedia,
+          { y: 18 },
+          {
+            y: -14,
+            ease: "none",
+            scrollTrigger: {
+              trigger: node,
+              start: "top bottom",
+              end: "bottom top",
+              scrub: 0.8,
+            },
+          }
+        );
+      }
+    }, ref);
+
+    return () => ctx.revert();
+  }, [delayMs]);
 
   return (
-    <div
-      ref={ref}
-      style={delayMs > 0 ? { transitionDelay: `${delayMs}ms` } : undefined}
-      className={`transform-gpu transition-all duration-700 ease-out print:translate-y-0 print:opacity-100 ${
-        visible ? "translate-y-0 opacity-100" : "translate-y-5 opacity-0"
-      } ${className}`}
-    >
+    <div ref={ref} className={`print:opacity-100 ${className}`}>
       {children}
     </div>
   );

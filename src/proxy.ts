@@ -33,11 +33,13 @@ export function proxy(request: NextRequest) {
 
   const { pathname, search } = request.nextUrl;
 
-  // Avoid rewriting Next.js internals (HMR/assets), API routes, or /site
+  // Avoid rewriting Next.js internals (HMR/assets), API routes, shared legal pages, or /site
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
-    pathname.startsWith("/site")
+    pathname.startsWith("/site") ||
+    pathname === "/privacy-policy" ||
+    pathname === "/refund-policy"
   ) {
     return NextResponse.next();
   }

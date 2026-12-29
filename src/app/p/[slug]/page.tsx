@@ -8,6 +8,7 @@ import {
 } from "@/lib/tenant";
 import {
   getCachedPharmacyBySlug,
+  getCachedPharmacyReviews,
   getCachedPublicStockPage,
 } from "@/lib/cached-data";
 import { getSession } from "@/lib/auth";
@@ -102,8 +103,11 @@ async function PreviewPharmacyContent({
     }
   }
 
-  const { medicines, totalMedicines, categories } =
-    await getCachedPublicStockPage(pharmacy._id, 8);
+  const [{ medicines, totalMedicines, categories }, storeReviews] =
+    await Promise.all([
+      getCachedPublicStockPage(pharmacy._id, 8),
+      getCachedPharmacyReviews(pharmacy._id),
+    ]);
 
   return (
     <PublicPharmacySite
@@ -111,6 +115,7 @@ async function PreviewPharmacyContent({
       initialMedicines={medicines}
       initialTotalMedicines={totalMedicines}
       initialCategories={categories}
+      initialReviews={storeReviews}
       pageSize={8}
       officialUrl={getPharmacyPublicUrl(pharmacy)}
       dashboardHref={`/p/${pharmacy.slug}/dashboard`}

@@ -167,3 +167,17 @@ export interface OnboardingLeadDTO {
   linkedPharmacySlug: string;
   createdAt: string;
 }
+
+export type ReviewStatus = "pending" | "approved" | "hidden";
+
+export interface ReviewDTO {
+  _id: string;
+  pharmacyId: string | null;
+  pharmacyName?: string;
+  reviewerName: string;
+  reviewerSubtitle: string;
+  rating: number;
+  comment: string;
+  status: ReviewStatus;
+  createdAt: string;
+}

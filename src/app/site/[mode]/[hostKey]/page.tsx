@@ -8,6 +8,7 @@ import {
 } from "@/lib/tenant";
 import {
   getCachedPharmacyByHost,
+  getCachedPharmacyReviews,
   getCachedPublicStockPage,
 } from "@/lib/cached-data";
 import { normalizeDisplayImageUrl } from "@/lib/media-url";
@@ -56,8 +57,11 @@ async function TenantPublicContent({
     notFound();
   }
 
-  const { medicines, totalMedicines, categories } =
-    await getCachedPublicStockPage(pharmacy._id, 8);
+  const [{ medicines, totalMedicines, categories }, storeReviews] =
+    await Promise.all([
+      getCachedPublicStockPage(pharmacy._id, 8),
+      getCachedPharmacyReviews(pharmacy._id),
+    ]);
 
   return (
     <PublicPharmacySite
@@ -65,6 +69,7 @@ async function TenantPublicContent({
       initialMedicines={medicines}
       initialTotalMedicines={totalMedicines}
       initialCategories={categories}
+      initialReviews={storeReviews}
       pageSize={8}
       officialUrl={getPharmacyPublicUrl(pharmacy)}
       dashboardHref="/dashboard"

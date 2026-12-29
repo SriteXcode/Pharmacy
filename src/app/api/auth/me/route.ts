@@ -9,6 +9,7 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { User } from "@/models/User";
+import { PasswordOtp, verifyOtpHash } from "@/models/PasswordOtp";
 
 export async function GET() {
   const session = await getSession();
@@ -32,6 +33,7 @@ export async function PATCH(request: Request) {
       typeof body.currentPassword === "string" ? body.currentPassword : "";
     const newPassword =
       typeof body.newPassword === "string" ? body.newPassword : "";
+    const otp = typeof body.otp === "string" ? body.otp.trim() : "";
 
     if (!nextName) {
       return NextResponse.json(
@@ -53,6 +55,15 @@ export async function PATCH(request: Request) {
           { status: 400 }
         );
       }
+      if (!/^\d{6}$/.test(otp)) {
+        return NextResponse.json(
+          {
+            error:
+              "Please generate and enter the 6-digit OTP sent to your email.",
+          },
+          { status: 400 }
+        );
+      }
       const valid = await verifyPassword(currentPassword, user.passwordHash);
       if (!valid) {
         return NextResponse.json(
@@ -60,6 +71,39 @@ export async function PATCH(request: Request) {
           { status: 400 }
         );
       }
+
+      const otpRecord = await PasswordOtp.findOne({ userId: user._id });
+      if (!otpRecord || otpRecord.expiresAt.getTime() < Date.now()) {
+        if (otpRecord) {
+          await PasswordOtp.deleteOne({ _id: otpRecord._id });
+        }
+        return NextResponse.json(
+          {
+            error:
+              "OTP expired or not generated. Please click Send OTP to receive a new code.",
+          },
+          { status: 400 }
+        );
+      }
+
+      if (otpRecord.attempts >= 5) {
+        await PasswordOtp.deleteOne({ _id: otpRecord._id });
+        return NextResponse.json(
+          { error: "Too many wrong OTP attempts. Please request a new OTP." },
+          { status: 429 }
+        );
+      }
+
+      if (!verifyOtpHash(user._id.toString(), otp, otpRecord.otpHash)) {
+        otpRecord.attempts += 1;
+        await otpRecord.save();
+        return NextResponse.json(
+          { error: "Invalid email OTP. Please check your inbox and retry." },
+          { status: 400 }
+        );
+      }
+
+      await PasswordOtp.deleteOne({ _id: otpRecord._id });
       user.passwordHash = await hashPassword(newPassword);
     }
 

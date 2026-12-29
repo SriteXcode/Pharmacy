@@ -1,43 +1,55 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   BellRing,
   BookmarkPlus,
   Building2,
+  Check,
   CreditCard,
   Crown,
   ExternalLink,
   Eye,
+  EyeOff,
   Globe,
   Inbox,
   Loader2,
   LogOut,
+  Minus,
   Palette,
   PhoneCall,
   Plus,
   RefreshCw,
+  Save,
   Search,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
 import type { ComplianceStatus } from "@/lib/tenant";
-import type { OnboardingLeadDTO, PharmacyDTO, StoreType } from "@/types/pharmacy";
+import type {
+  OnboardingLeadDTO,
+  PharmacyDTO,
+  ReviewDTO,
+  StoreType,
+} from "@/types/pharmacy";
 import { UP_DISTRICTS } from "@/lib/up-districts";
 import {
   DEFAULT_PLANS,
+  DEFAULT_PRICING_DISPLAY_SETTINGS,
   formatInr,
   PLAN_FEATURE_META,
   type PlanDTO,
-  type PlanFeatureKey,
   type PlanStatusKey,
   type PlanTierKey,
+  type PricingDisplaySettingsDTO,
 } from "@/lib/plans";
 import { useToast } from "@/components/ToastProvider";
 import {
@@ -66,14 +78,18 @@ interface SuperAdminConsoleProps {
   initialPharmacies: AdminPharmacyRow[];
   initialPresets?: SavedPresetItem[];
   initialPlans?: PlanDTO[];
+  initialPricingDisplaySettings?: PricingDisplaySettingsDTO;
   initialLeads?: OnboardingLeadDTO[];
+  initialReviews?: ReviewDTO[];
 }
 
 export function SuperAdminConsole({
   initialPharmacies,
   initialPresets = [],
   initialPlans = DEFAULT_PLANS,
+  initialPricingDisplaySettings = DEFAULT_PRICING_DISPLAY_SETTINGS,
   initialLeads = [],
+  initialReviews = [],
 }: SuperAdminConsoleProps) {
   const router = useRouter();
   const showToast = useToast();
@@ -81,9 +97,23 @@ export function SuperAdminConsole({
     useState<AdminPharmacyRow[]>(initialPharmacies);
   const [plans, setPlans] = useState<PlanDTO[]>(initialPlans);
   const [leads, setLeads] = useState<OnboardingLeadDTO[]>(initialLeads);
-  const [adminTab, setAdminTab] = useState<"stores" | "leads" | "plans">(
-    "stores"
-  );
+  const [reviews, setReviews] = useState<ReviewDTO[]>(initialReviews);
+  const [reviewStatusFilter, setReviewStatusFilter] = useState<
+    "all" | "pending" | "approved" | "hidden"
+  >("all");
+  const [reviewScopeFilter, setReviewScopeFilter] = useState<
+    "all" | "platform" | "store"
+  >("all");
+  const [newReviewForm, setNewReviewForm] = useState({
+    reviewerName: "",
+    reviewerSubtitle: "",
+    rating: 5,
+    comment: "",
+  });
+  const [savingReview, setSavingReview] = useState(false);
+  const [adminTab, setAdminTab] = useState<
+    "stores" | "leads" | "plans" | "reviews"
+  >("stores");
   const [storeSearch, setStoreSearch] = useState("");
   const [planEditRow, setPlanEditRow] = useState<AdminPharmacyRow | null>(null);
   const [storePlanForm, setStorePlanForm] = useState<{
@@ -98,12 +128,14 @@ export function SuperAdminConsole({
     planNotes: "",
   });
   const [savingStorePlan, setSavingStorePlan] = useState(false);
-  const [editingPlanTier, setEditingPlanTier] =
-    useState<PlanTierKey>("retail_basic");
-  const [planConfigDraft, setPlanConfigDraft] = useState<PlanDTO>(
-    initialPlans[0] || DEFAULT_PLANS[0]
+  const [savingPlanTier, setSavingPlanTier] = useState<PlanTierKey | null>(null);
+  const [hoveredTableCol, setHoveredTableCol] = useState<PlanTierKey | null>(
+    null
   );
-  const [savingPlanConfig, setSavingPlanConfig] = useState(false);
+  const [displaySettings, setDisplaySettings] =
+    useState<PricingDisplaySettingsDTO>(initialPricingDisplaySettings);
+  const [savingDisplaySettings, setSavingDisplaySettings] = useState(false);
+  const [newCoreRowLabel, setNewCoreRowLabel] = useState("");
   const [trialResultBanner, setTrialResultBanner] = useState<{
     name: string;
     slug: string;
@@ -136,11 +168,13 @@ export function SuperAdminConsole({
   });
   const [savingTheme, setSavingTheme] = useState(false);
   const [themeError, setThemeError] = useState("");
+  const [showOwnerPassword, setShowOwnerPassword] = useState(false);
 
   const [form, setForm] = useState({
     name: "",
     slug: "",
-    customDomain: "",
+    slugAffixMode: "suffix" as "prefix" | "suffix",
+    slugAffixValue: "medical",
     storeType: "retail" as StoreType,
     planTier: "retail_basic" as PlanTierKey,
     planStatus: "active" as PlanStatusKey,
@@ -161,6 +195,50 @@ export function SuperAdminConsole({
     pharmacistName: "",
     uppcRegNumber: "",
   });
+
+  useEffect(() => {
+    if (!trialResultBanner) return;
+    const t = window.setTimeout(() => setTrialResultBanner(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [trialResultBanner]);
+
+  useEffect(() => {
+    if (!message) return;
+    const t = window.setTimeout(() => setMessage(""), 5000);
+    return () => window.clearTimeout(t);
+  }, [message]);
+
+  const normalizeSlugPart = (raw: string) =>
+    raw
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-|-$/g, "");
+
+  const baseSlug = normalizeSlugPart(form.slug);
+  const affixSlug = normalizeSlugPart(form.slugAffixValue);
+  const effectiveSlug = !baseSlug
+    ? ""
+    : form.slugAffixMode === "prefix" && affixSlug
+      ? baseSlug.startsWith(`${affixSlug}-`)
+        ? baseSlug
+        : `${affixSlug}-${baseSlug}`
+      : form.slugAffixMode === "suffix" && affixSlug
+        ? baseSlug.endsWith(`-${affixSlug}`)
+          ? baseSlug
+          : `${baseSlug}-${affixSlug}`
+        : baseSlug;
+
+  const previewRootDomain = (
+    process.env.NEXT_PUBLIC_ROOT_DOMAIN || "localhost:3000"
+  )
+    .toLowerCase()
+    .trim();
+  const previewProtocol =
+    previewRootDomain.startsWith("localhost") ||
+    previewRootDomain.startsWith("127.0.0.1")
+      ? "http"
+      : "https";
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -183,8 +261,7 @@ export function SuperAdminConsole({
     try {
       const payload = {
         name: form.name,
-        slug: form.slug,
-        customDomain: form.customDomain || undefined,
+        slug: effectiveSlug,
         storeType: form.storeType,
         planTier: form.planTier,
         planStatus: form.planStatus,
@@ -265,7 +342,34 @@ export function SuperAdminConsole({
           password: form.ownerPassword,
         });
       }
-      const okMsg = `Created ${data.pharmacy.name} (${data.pharmacy.storeType} mode). Owner can log in now.`;
+      const okMsg = data.welcomeEmailSent
+        ? `Created ${data.pharmacy.name} (${data.pharmacy.storeType} mode). Welcome credentials email sent to ${form.ownerEmail}.`
+        : `Created ${data.pharmacy.name} (${data.pharmacy.storeType} mode). Owner can log in now.`;
+      setForm({
+        name: "",
+        slug: "",
+        slugAffixMode: "suffix",
+        slugAffixValue: "medical",
+        storeType: "retail",
+        planTier: "retail_basic",
+        planStatus: "active",
+        planValidUpto: "31-Dec-2027",
+        seedSampleTrial: false,
+        leadId: "",
+        themePreset: "lime",
+        layoutVariant: "modern-cards",
+        customPalette: { ...THEME_PRESETS.lime.palette },
+        proprietorName: "",
+        district: "Lucknow",
+        address: "",
+        phone: "",
+        ownerEmail: "",
+        ownerPassword: "",
+        licenceNumber: "",
+        licenceValidUpto: "31-Dec-2030",
+        pharmacistName: "",
+        uppcRegNumber: "",
+      });
       setMessage(okMsg);
       showToast.success(okMsg);
       await reloadPharmacies();
@@ -549,27 +653,20 @@ export function SuperAdminConsole({
     }
   };
 
-  const selectPlanConfigForEdit = (tier: PlanTierKey) => {
-    setEditingPlanTier(tier);
-    const found =
-      plans.find((p) => p.tier === tier) ||
-      DEFAULT_PLANS.find((p) => p.tier === tier) ||
-      DEFAULT_PLANS[0];
-    setPlanConfigDraft({
-      ...found,
-      highlights: [...found.highlights],
-      features: { ...found.features },
-    });
+  const updatePlanLocal = (
+    tier: PlanTierKey,
+    updater: (current: PlanDTO) => PlanDTO
+  ) => {
+    setPlans((prev) => prev.map((p) => (p.tier === tier ? updater(p) : p)));
   };
 
-  const handleSavePlanConfig = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingPlanConfig(true);
+  const handleSaveSinglePlan = async (plan: PlanDTO) => {
+    setSavingPlanTier(plan.tier);
     try {
       const res = await fetch("/api/admin/plans", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(planConfigDraft),
+        body: JSON.stringify(plan),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -579,12 +676,57 @@ export function SuperAdminConsole({
       if (Array.isArray(data.plans)) {
         setPlans(data.plans);
       }
+      if (data.displaySettings) {
+        setDisplaySettings(data.displaySettings);
+      }
       router.refresh();
       showToast.success(
-        `Saved "${planConfigDraft.name}" (${formatInr(planConfigDraft.priceInr)}) pricing & features.`
+        `Saved "${plan.name}" (${displaySettings.showSetupCharges === true && plan.showSetupFee === true ? `${formatInr(plan.setupFeeInr ?? 1999)} setup + ` : ""}${formatInr(plan.priceInr)} ${plan.billingCycle}).`
       );
     } finally {
-      setSavingPlanConfig(false);
+      setSavingPlanTier(null);
+    }
+  };
+
+  const handleSaveAllPlansAndTable = async () => {
+    setSavingDisplaySettings(true);
+    try {
+      let latestPlans = plans;
+      let latestDisplay = displaySettings;
+
+      for (const pl of plans) {
+        const res = await fetch("/api/admin/plans", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(pl),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast.error(data.error || `Could not save ${pl.name}.`);
+          return;
+        }
+        if (Array.isArray(data.plans)) latestPlans = data.plans;
+      }
+
+      const dsRes = await fetch("/api/admin/plans", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displaySettings }),
+      });
+      const dsData = await dsRes.json();
+      if (!dsRes.ok) {
+        showToast.error(dsData.error || "Could not save comparison table settings.");
+        return;
+      }
+      if (Array.isArray(dsData.plans)) latestPlans = dsData.plans;
+      if (dsData.displaySettings) latestDisplay = dsData.displaySettings;
+
+      setPlans(latestPlans);
+      setDisplaySettings(latestDisplay);
+      router.refresh();
+      showToast.success("Saved all pricing cards & comparison table changes.");
+    } finally {
+      setSavingDisplaySettings(false);
     }
   };
 
@@ -676,150 +818,178 @@ export function SuperAdminConsole({
       password,
     });
     await reloadPharmacies();
-    showToast.success(`Live trial subdomain launched: /p/${data.pharmacy.slug}`);
+    showToast.success(
+      data.welcomeEmailSent
+        ? `Live trial subdomain launched (/p/${data.pharmacy.slug}) & credentials sent to ${email}.`
+        : `Live trial subdomain launched: /p/${data.pharmacy.slug}`
+    );
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <main className="mx-auto max-w-[1380px] px-4 py-5 sm:px-6">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-          {/* Single Left Sidebar Container (Fixed Height + Custom Scrollbar) */}
-          <aside className="w-full shrink-0 lg:sticky lg:top-5 lg:w-64">
-            <div className="custom-scrollbar rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:flex lg:h-[calc(100vh-2.5rem)] lg:flex-col lg:overflow-y-auto">
-              <nav aria-label="Super-Admin navigation">
-                <p className="mb-2 px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Platform Controls
-                </p>
-                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3 lg:flex lg:flex-col lg:gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setAdminTab("stores")}
-                    aria-current={adminTab === "stores" ? "page" : undefined}
-                    className={`inline-flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+    <div className="min-h-screen overflow-x-clip bg-slate-50 text-slate-900">
+      <div className="flex min-h-screen flex-col lg:flex-row">
+        {/* Flush Attached Left Sidebar (Right Border Only on Desktop) */}
+        <aside className="w-full shrink-0 border-b border-slate-200 bg-white lg:sticky lg:top-0 lg:h-screen lg:w-56 lg:border-b-0 lg:border-r">
+          <div className="custom-scrollbar flex h-full flex-col overflow-y-auto p-3">
+            <nav aria-label="Super-Admin navigation">
+              <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Platform Controls
+              </p>
+              <div className="grid grid-cols-2 gap-1 sm:grid-cols-4 lg:flex lg:flex-col lg:gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setAdminTab("stores")}
+                  aria-current={adminTab === "stores" ? "page" : undefined}
+                  className={`inline-flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    adminTab === "stores"
+                      ? "bg-teal-700 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <Building2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Pharmacies</span>
+                  </span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                       adminTab === "stores"
-                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
-                        : "text-slate-700 hover:bg-slate-100"
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-100 text-slate-600"
                     }`}
                   >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Building2 className="h-4 w-4 shrink-0" />
-                      <span>Pharmacies</span>
-                    </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                        adminTab === "stores"
-                          ? "bg-white/20 text-white"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {pharmacies.length}
-                    </span>
-                  </button>
+                    {pharmacies.length}
+                  </span>
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setAdminTab("leads")}
-                    aria-current={adminTab === "leads" ? "page" : undefined}
-                    className={`inline-flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                <button
+                  type="button"
+                  onClick={() => setAdminTab("leads")}
+                  aria-current={adminTab === "leads" ? "page" : undefined}
+                  className={`inline-flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    adminTab === "leads"
+                      ? "bg-teal-700 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <Inbox className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Requests</span>
+                  </span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                       adminTab === "leads"
-                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
-                        : "text-slate-700 hover:bg-slate-100"
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-100 text-slate-600"
                     }`}
                   >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Inbox className="h-4 w-4 shrink-0" />
-                      <span>Requests</span>
-                    </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                        adminTab === "leads"
-                          ? "bg-white/20 text-white"
+                    {leads.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAdminTab("plans")}
+                  aria-current={adminTab === "plans" ? "page" : undefined}
+                  className={`inline-flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    adminTab === "plans"
+                      ? "bg-teal-700 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <CreditCard className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Plans &amp; Pricing</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAdminTab("reviews")}
+                  aria-current={adminTab === "reviews" ? "page" : undefined}
+                  className={`inline-flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    adminTab === "reviews"
+                      ? "bg-teal-700 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <Star className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Reviews</span>
+                  </span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                      adminTab === "reviews"
+                        ? "bg-white/20 text-white"
+                        : reviews.some((r) => r.status === "pending")
+                          ? "bg-amber-100 text-amber-800"
                           : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {leads.length}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdminTab("plans");
-                      selectPlanConfigForEdit(editingPlanTier);
-                    }}
-                    aria-current={adminTab === "plans" ? "page" : undefined}
-                    className={`inline-flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
-                      adminTab === "plans"
-                        ? "bg-teal-700 text-white shadow-sm ring-1 ring-teal-800/20"
-                        : "text-slate-700 hover:bg-slate-100"
                     }`}
                   >
-                    <CreditCard className="h-4 w-4 shrink-0" />
-                    <span>Plans &amp; Pricing</span>
-                  </button>
-                </div>
-              </nav>
-
-              <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 lg:mt-auto lg:pt-4">
-                <p className="px-2 pb-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Quick Actions &amp; Links
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdminTab("stores");
-                    setShowCreate(!showCreate);
-                  }}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-teal-800"
-                >
-                  <Plus className="h-4 w-4" />
-                  New Pharmacy / Hospital
+                    {reviews.length}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleRunReminders}
-                  disabled={runningCron}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
-                >
-                  {runningCron ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <BellRing className="h-4 w-4" />
-                  )}
-                  Send Weekly Reminders
-                </button>
-                <Link
-                  href="/"
-                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5 text-teal-700" />
-                  Back to Website
-                </Link>
-                <Link
-                  href="/"
-                  target="_blank"
-                  className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-teal-800 hover:bg-teal-50"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 text-teal-700" />
-                  Open Public Portal
-                </Link>
               </div>
-            </div>
-          </aside>
+            </nav>
 
-          {/* Main Workspace */}
-          <div className="min-w-0 flex-1 space-y-5">
-            {/* Compact Header scoped to workspace column so it cannot push sidebar */}
-            <header className="rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-sm sm:px-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="mt-4 space-y-1.5 border-t border-slate-100 pt-3 lg:mt-auto lg:pt-3">
+              <p className="px-2 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Actions &amp; Links
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminTab("stores");
+                  setShowCreate(!showCreate);
+                }}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-[11px] font-bold text-white hover:bg-teal-800"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New Store
+              </button>
+              <button
+                type="button"
+                onClick={handleRunReminders}
+                disabled={runningCron}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+              >
+                {runningCron ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <BellRing className="h-3.5 w-3.5" />
+                )}
+                Send Reminders
+              </button>
+              <Link
+                href="/"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 text-teal-700" />
+                Back to Website
+              </Link>
+              <Link
+                href="/"
+                target="_blank"
+                className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-teal-800 hover:bg-teal-50"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-teal-700" />
+                Public Portal
+              </Link>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Workspace */}
+        <main className="min-w-0 flex-1 px-3 py-4 sm:px-6 sm:py-5">
+          <div className="mx-auto max-w-6xl space-y-4">
+            {/* Compact Header */}
+            <header className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-2xs sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-teal-700">
-                    <ShieldCheck className="h-4 w-4 shrink-0" />
-                    <span className="text-[11px] font-bold uppercase tracking-wider">
+                  <div className="flex items-center gap-1.5 text-teal-700">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider">
                       Super-Admin Console
                     </span>
                   </div>
-                  <h1 className="mt-0.5 truncate text-lg font-extrabold text-slate-900 sm:text-xl">
+                  <h1 className="mt-0.5 truncate text-base font-extrabold text-slate-900 sm:text-lg">
                     UP FSDA Multi-Tenant Pharmacy Manager
                   </h1>
                 </div>
@@ -828,9 +998,9 @@ export function SuperAdminConsole({
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    <LogOut className="h-4 w-4" />
+                    <LogOut className="h-3.5 w-3.5" />
                     Logout
                   </button>
                 </div>
@@ -838,38 +1008,38 @@ export function SuperAdminConsole({
             </header>
             {/* Overview KPI Strip */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <div className="hover-card-lift rounded-xl border border-slate-200 bg-white p-3 shadow-2xs hover:border-teal-300 hover:shadow-md">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   Total Stores
                 </p>
-                <p className="mt-1 text-2xl font-black text-slate-900">
+                <p className="mt-0.5 text-xl font-black text-slate-900">
                   {pharmacies.length}
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <div className="hover-card-lift rounded-xl border border-slate-200 bg-white p-3 shadow-2xs hover:border-blue-300 hover:shadow-md">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   Hospital Mode
                 </p>
-                <p className="mt-1 text-2xl font-black text-blue-700">
+                <p className="mt-0.5 text-xl font-black text-blue-700">
                   {pharmacies.filter((p) => p.storeType === "hospital").length}
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <div className="hover-card-lift rounded-xl border border-slate-200 bg-white p-3 shadow-2xs hover:border-amber-300 hover:shadow-md">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   Due / Overdue
                 </p>
-                <p className="mt-1 text-2xl font-black text-amber-700">
+                <p className="mt-0.5 text-xl font-black text-amber-700">
                   {
                     pharmacies.filter((p) => p.compliance.state !== "compliant")
                       .length
                   }
                 </p>
               </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <div className="hover-card-lift rounded-xl border border-slate-200 bg-white p-3 shadow-2xs hover:border-teal-300 hover:shadow-md">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   New Requests
                 </p>
-                <p className="mt-1 text-2xl font-black text-teal-700">
+                <p className="mt-0.5 text-xl font-black text-teal-700">
                   {leads.filter((l) => l.status === "new").length}
                 </p>
               </div>
@@ -927,8 +1097,7 @@ export function SuperAdminConsole({
               Onboard Standalone Pharmacy / Hospital
             </h2>
             <p className="mt-1 text-xs text-slate-600">
-              Each licensed store gets its own independent subdomain/custom
-              domain, public page, QR standee, and owner dashboard.
+              Each licensed store gets its own independent subdomain (with your store slug on either the prefix or suffix side), public page, QR standee, and owner dashboard.
             </p>
 
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
@@ -948,19 +1117,117 @@ export function SuperAdminConsole({
               />
               <input
                 required
-                placeholder="Subdomain Slug (e.g. sharma-medical) *"
+                placeholder="Subdomain Base Slug (e.g. krishna) *"
                 value={form.slug}
                 onChange={(e) => setForm({ ...form, slug: e.target.value })}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                className="rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm sm:col-span-2"
               />
-              <input
-                placeholder="Custom Domain (optional, e.g. sharmameds.in)"
-                value={form.customDomain}
-                onChange={(e) =>
-                  setForm({ ...form, customDomain: e.target.value })
-                }
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
-              />
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 sm:col-span-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-bold text-slate-700">
+                      Subdomain Position:
+                    </label>
+                    <select
+                      value={form.slugAffixMode}
+                      onChange={(e) => {
+                        const mode = e.target.value as "prefix" | "suffix";
+                        setForm({
+                          ...form,
+                          slugAffixMode: mode,
+                          slugAffixValue:
+                            mode === "prefix"
+                              ? form.slugAffixValue &&
+                                ["rx", "my", "med", "trial"].includes(
+                                  form.slugAffixValue
+                                )
+                                ? form.slugAffixValue
+                                : "rx"
+                              : form.slugAffixValue &&
+                                  [
+                                    "medical",
+                                    "pharmacy",
+                                    "store",
+                                    "hospital",
+                                    "trial",
+                                  ].includes(form.slugAffixValue)
+                                ? form.slugAffixValue
+                                : "medical",
+                        });
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                    >
+                      <option value="suffix">
+                        Slug on Prefix Side (slug-suffix, e.g. krishna-medical)
+                      </option>
+                      <option value="prefix">
+                        Slug on Suffix Side (prefix-slug, e.g. rx-krishna)
+                      </option>
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      required
+                      placeholder={
+                        form.slugAffixMode === "prefix"
+                          ? "Prefix word (e.g. rx, my, med) *"
+                          : "Suffix word (e.g. medical, pharmacy) *"
+                      }
+                      value={form.slugAffixValue}
+                      onChange={(e) =>
+                        setForm({ ...form, slugAffixValue: e.target.value })
+                      }
+                      className="w-48 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {(form.slugAffixMode === "prefix"
+                        ? ["rx", "my", "med", "trial"]
+                        : ["medical", "pharmacy", "store", "hospital", "trial"]
+                      ).map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            setForm({ ...form, slugAffixValue: preset })
+                          }
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition ${
+                            affixSlug === preset
+                              ? "bg-teal-700 text-white"
+                              : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                          }`}
+                        >
+                          {form.slugAffixMode === "prefix"
+                            ? `${preset}-`
+                            : `-${preset}`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-200/80 pt-2 text-xs">
+                  <span className="font-semibold text-slate-600">
+                    Slug Preview:{" "}
+                    <strong className="font-mono text-slate-900">
+                      {effectiveSlug || "your-slug"}
+                    </strong>
+                  </span>
+                  <span className="font-semibold text-slate-600">
+                    Subdomain:{" "}
+                    <strong className="font-mono text-teal-800">
+                      {previewProtocol}://{effectiveSlug || "your-slug"}.
+                      {previewRootDomain}
+                    </strong>
+                  </span>
+                  <span className="font-semibold text-slate-600">
+                    Path:{" "}
+                    <strong className="font-mono text-slate-800">
+                      /p/{effectiveSlug || "your-slug"}
+                    </strong>
+                  </span>
+                </div>
+              </div>
               <select
                 value={form.storeType}
                 onChange={(e) =>
@@ -982,7 +1249,7 @@ export function SuperAdminConsole({
               >
                 {plans.map((pl) => (
                   <option key={pl.tier} value={pl.tier}>
-                    Plan: {pl.name} ({formatInr(pl.priceInr)})
+                    Plan: {pl.name} ({displaySettings.showSetupCharges === true && pl.showSetupFee === true ? `${formatInr(pl.setupFeeInr ?? 1999)} setup + ` : ""}{formatInr(pl.priceInr)}/{pl.billingCycle})
                   </option>
                 ))}
               </select>
@@ -1086,16 +1353,32 @@ export function SuperAdminConsole({
                 }
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
-              <input
-                required
-                type="password"
-                placeholder="Owner Password *"
-                value={form.ownerPassword}
-                onChange={(e) =>
-                  setForm({ ...form, ownerPassword: e.target.value })
-                }
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
+              <div className="relative">
+                <input
+                  required
+                  type={showOwnerPassword ? "text" : "password"}
+                  placeholder="Owner Password *"
+                  value={form.ownerPassword}
+                  onChange={(e) =>
+                    setForm({ ...form, ownerPassword: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-300 py-2 pl-3 pr-9 text-sm"
+                />
+                <button
+                  type="button"
+                  aria-label={
+                    showOwnerPassword ? "Hide password" : "Show password"
+                  }
+                  onClick={() => setShowOwnerPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showOwnerPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
               <select
                 value={form.themePreset}
                 onChange={(e) => {
@@ -1465,7 +1748,7 @@ export function SuperAdminConsole({
                             {lead.storeType}
                           </span>
                           <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[10px] font-bold text-teal-800">
-                            {requestedPlan?.name} ({formatInr(requestedPlan?.priceInr || 1999)})
+                            {requestedPlan?.name} ({displaySettings.showSetupCharges === true && requestedPlan?.showSetupFee === true ? `${formatInr(requestedPlan?.setupFeeInr ?? 1999)} setup + ` : ""}{formatInr(requestedPlan?.priceInr ?? 199)}/{requestedPlan?.billingCycle || "per month"})
                           </span>
                           <span
                             className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
@@ -1552,229 +1835,1394 @@ export function SuperAdminConsole({
           </div>
         )}
 
-        {/* Plans, Pricing & Feature Entitlements Editor */}
-        {adminTab === "plans" && (
-          <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-900">
-                Plans, Pricing &amp; Feature Entitlements
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Edit plan prices, descriptions, and which Pro features each tier
-                unlocks. Changes reflect immediately on the public sales page and
-                in every owner dashboard.
-              </p>
+        {/* Reviews Moderation Tab */}
+        {adminTab === "reviews" && (
+          <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  Reviews Manager ({reviews.length})
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Approve, hide, or delete visitor reviews from the main portal
+                  and pharmacy storefronts.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={reviewScopeFilter}
+                  onChange={(e) =>
+                    setReviewScopeFilter(
+                      e.target.value as "all" | "platform" | "store"
+                    )
+                  }
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
+                >
+                  <option value="all">All Sources</option>
+                  <option value="platform">Main Portal</option>
+                  <option value="store">Pharmacy Stores</option>
+                </select>
+                <select
+                  value={reviewStatusFilter}
+                  onChange={(e) =>
+                    setReviewStatusFilter(
+                      e.target.value as "all" | "pending" | "approved" | "hidden"
+                    )
+                  }
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="pending">Pending</option>
+                  <option value="approved">Approved</option>
+                  <option value="hidden">Hidden</option>
+                </select>
+              </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              {plans.map((pl) => {
-                const selected = editingPlanTier === pl.tier;
+            {/* Quick Add Platform Review */}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingReview(true);
+                try {
+                  const res = await fetch("/api/reviews", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      ...newReviewForm,
+                      autoApprove: true,
+                    }),
+                  });
+                  const data = await res.json();
+                  if (!res.ok) {
+                    showToast.error(data.error || "Could not add review.");
+                    return;
+                  }
+                  setReviews((prev) => [data.review, ...prev]);
+                  setNewReviewForm({
+                    reviewerName: "",
+                    reviewerSubtitle: "",
+                    rating: 5,
+                    comment: "",
+                  });
+                  showToast.success("Platform review added & published.");
+                } finally {
+                  setSavingReview(false);
+                }
+              }}
+              className="grid gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-4"
+            >
+              <input
+                required
+                placeholder="Reviewer Name *"
+                value={newReviewForm.reviewerName}
+                onChange={(e) =>
+                  setNewReviewForm({
+                    ...newReviewForm,
+                    reviewerName: e.target.value,
+                  })
+                }
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              />
+              <input
+                placeholder="Store / City"
+                value={newReviewForm.reviewerSubtitle}
+                onChange={(e) =>
+                  setNewReviewForm({
+                    ...newReviewForm,
+                    reviewerSubtitle: e.target.value,
+                  })
+                }
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              />
+              <select
+                value={newReviewForm.rating}
+                onChange={(e) =>
+                  setNewReviewForm({
+                    ...newReviewForm,
+                    rating: Number(e.target.value),
+                  })
+                }
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
+              >
+                <option value={5}>5 Stars</option>
+                <option value={4}>4 Stars</option>
+                <option value={3}>3 Stars</option>
+                <option value={2}>2 Stars</option>
+                <option value={1}>1 Star</option>
+              </select>
+              <button
+                type="submit"
+                disabled={savingReview}
+                className="inline-flex items-center justify-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {savingReview ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                Add Main Review
+              </button>
+              <input
+                required
+                placeholder="Review quote / comment *"
+                value={newReviewForm.comment}
+                onChange={(e) =>
+                  setNewReviewForm({
+                    ...newReviewForm,
+                    comment: e.target.value,
+                  })
+                }
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs sm:col-span-4"
+              />
+            </form>
+
+            {(() => {
+              const filtered = reviews.filter((r) => {
+                if (
+                  reviewStatusFilter !== "all" &&
+                  r.status !== reviewStatusFilter
+                ) {
+                  return false;
+                }
+                if (reviewScopeFilter === "platform" && r.pharmacyId !== null) {
+                  return false;
+                }
+                if (reviewScopeFilter === "store" && r.pharmacyId === null) {
+                  return false;
+                }
+                return true;
+              });
+
+              if (filtered.length === 0) {
                 return (
+                  <p className="py-8 text-center text-xs text-slate-500">
+                    No reviews match the selected filters.
+                  </p>
+                );
+              }
+
+              return (
+                <div className="space-y-3">
+                  {filtered.map((rev) => (
+                    <div
+                      key={rev._id}
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-4 sm:flex-row sm:items-center"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-slate-900">
+                            {rev.reviewerName}
+                          </span>
+                          {rev.reviewerSubtitle && (
+                            <span className="text-xs text-slate-500">
+                              • {rev.reviewerSubtitle}
+                            </span>
+                          )}
+                          <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-800">
+                            {rev.pharmacyName || "Main Portal"}
+                          </span>
+                          <span className="font-mono text-xs font-bold text-amber-600">
+                            {"★".repeat(rev.rating)}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              rev.status === "approved"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : rev.status === "pending"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {rev.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-700">{rev.comment}</p>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        {rev.status !== "approved" && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await fetch(
+                                `/api/reviews/${rev._id}`,
+                                {
+                                  method: "PATCH",
+                                  headers: {
+                                    "Content-Type": "application/json",
+                                  },
+                                  body: JSON.stringify({ status: "approved" }),
+                                }
+                              );
+                              if (res.ok) {
+                                const data = await res.json();
+                                setReviews((prev) =>
+                                  prev.map((item) =>
+                                    item._id === rev._id
+                                      ? { ...item, status: data.review.status }
+                                      : item
+                                  )
+                                );
+                                showToast.success("Review approved.");
+                              }
+                            }}
+                            className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {rev.status !== "hidden" && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await fetch(
+                                `/api/reviews/${rev._id}`,
+                                {
+                                  method: "PATCH",
+                                  headers: {
+                                    "Content-Type": "application/json",
+                                  },
+                                  body: JSON.stringify({ status: "hidden" }),
+                                }
+                              );
+                              if (res.ok) {
+                                const data = await res.json();
+                                setReviews((prev) =>
+                                  prev.map((item) =>
+                                    item._id === rev._id
+                                      ? { ...item, status: data.review.status }
+                                      : item
+                                  )
+                                );
+                                showToast.info("Review hidden.");
+                              }
+                            }}
+                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            Hide
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await fetch(`/api/reviews/${rev._id}`, {
+                              method: "DELETE",
+                            });
+                            if (res.ok) {
+                              setReviews((prev) =>
+                                prev.filter((item) => item._id !== rev._id)
+                              );
+                              showToast.info("Review deleted.");
+                            }
+                          }}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* Plans, Pricing Cards Preview & Live Comparison Table Editor */}
+        {adminTab === "plans" && (
+          <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 lg:flex-row lg:items-center lg:justify-between">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  Live Pricing Cards &amp; Comparison Table Manager
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Preview and edit cards or comparison table cells directly right here, then save to publish live.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { key: "showSection" as const, label: "Section Visible" },
+                  { key: "showPricingCards" as const, label: "Show Cards" },
+                  { key: "showComparisonTable" as const, label: "Show Table" },
+                  { key: "showSetupCharges" as const, label: "Setup Charges" },
+                ].map((toggle) => (
                   <button
-                    key={pl.tier}
+                    key={toggle.key}
                     type="button"
-                    onClick={() => selectPlanConfigForEdit(pl.tier)}
-                    className={`rounded-xl border p-4 text-left transition ${
-                      selected
-                        ? "border-teal-600 bg-teal-50/70 ring-2 ring-teal-500/20"
-                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    onClick={() =>
+                      setDisplaySettings({
+                        ...displaySettings,
+                        [toggle.key]: !displaySettings[toggle.key],
+                      })
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold transition ${
+                      displaySettings[toggle.key]
+                        ? "border-teal-600 bg-teal-50 text-teal-800"
+                        : "border-slate-200 bg-slate-100 text-slate-500"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-extrabold text-slate-900">
-                        {pl.name}
-                      </span>
-                      <span className="font-mono text-sm font-black text-teal-800">
-                        {formatInr(pl.priceInr)}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500">{pl.tagline}</p>
+                    {displaySettings[toggle.key] ? (
+                      <Eye className="h-3.5 w-3.5" />
+                    ) : (
+                      <EyeOff className="h-3.5 w-3.5" />
+                    )}
+                    {toggle.label}
                   </button>
-                );
-              })}
-            </div>
-
-            <form
-              onSubmit={handleSavePlanConfig}
-              className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-5"
-            >
-              <div className="grid gap-3 sm:grid-cols-4">
-                <div>
-                  <label className="text-xs font-bold text-slate-700">
-                    Plan Name
-                  </label>
-                  <input
-                    required
-                    value={planConfigDraft.name}
-                    onChange={(e) =>
-                      setPlanConfigDraft({
-                        ...planConfigDraft,
-                        name: e.target.value,
-                      })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-700">
-                    Annual Price (INR ₹)
-                  </label>
-                  <input
-                    required
-                    type="number"
-                    min="0"
-                    value={planConfigDraft.priceInr}
-                    onChange={(e) =>
-                      setPlanConfigDraft({
-                        ...planConfigDraft,
-                        priceInr: Number(e.target.value) || 0,
-                      })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-700">
-                    Billing Cycle Label
-                  </label>
-                  <input
-                    required
-                    value={planConfigDraft.billingCycle}
-                    onChange={(e) =>
-                      setPlanConfigDraft({
-                        ...planConfigDraft,
-                        billingCycle: e.target.value,
-                      })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-slate-700">
-                    Recommended For
-                  </label>
-                  <input
-                    value={planConfigDraft.recommendedFor}
-                    onChange={(e) =>
-                      setPlanConfigDraft({
-                        ...planConfigDraft,
-                        recommendedFor: e.target.value,
-                      })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-                <div className="sm:col-span-3">
-                  <label className="text-xs font-bold text-slate-700">
-                    Tagline
-                  </label>
-                  <input
-                    value={planConfigDraft.tagline}
-                    onChange={(e) =>
-                      setPlanConfigDraft({
-                        ...planConfigDraft,
-                        tagline: e.target.value,
-                      })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-                <label className="mt-5 flex items-center gap-2 text-xs font-bold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={planConfigDraft.isPopular}
-                    onChange={(e) =>
-                      setPlanConfigDraft({
-                        ...planConfigDraft,
-                        isPopular: e.target.checked,
-                      })
-                    }
-                  />
-                  Mark &ldquo;Most Popular&rdquo;
-                </label>
-              </div>
-
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                  Features Unlocked Under This Plan (Hard-Locked Otherwise)
-                </p>
-                <div className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                  {PLAN_FEATURE_META.map((feat) => {
-                    const enabled = Boolean(
-                      planConfigDraft.features[feat.key as PlanFeatureKey]
-                    );
-                    return (
-                      <label
-                        key={feat.key}
-                        className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs transition ${
-                          enabled
-                            ? "border-teal-500 bg-white ring-1 ring-teal-500/20"
-                            : "border-slate-200 bg-slate-100/70 opacity-80"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={enabled}
-                          onChange={(e) =>
-                            setPlanConfigDraft({
-                              ...planConfigDraft,
-                              features: {
-                                ...planConfigDraft.features,
-                                [feat.key]: e.target.checked,
-                              },
-                            })
-                          }
-                          className="mt-0.5"
-                        />
-                        <div>
-                          <div className="font-bold text-slate-900">
-                            {feat.label}
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-slate-500">
-                            {feat.description}
-                          </div>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-700">
-                  Bullet Highlights (One per line)
-                </label>
-                <textarea
-                  rows={4}
-                  value={planConfigDraft.highlights.join("\n")}
-                  onChange={(e) =>
-                    setPlanConfigDraft({
-                      ...planConfigDraft,
-                      highlights: e.target.value.split("\n"),
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-xs"
-                />
-              </div>
-
-              <div className="flex justify-end">
+                ))}
                 <button
-                  type="submit"
-                  disabled={savingPlanConfig}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                  type="button"
+                  disabled={savingDisplaySettings || savingPlanTier !== null}
+                  onClick={() => void handleSaveAllPlansAndTable()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-800 disabled:opacity-60"
                 >
-                  {savingPlanConfig && (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                  {savingDisplaySettings ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
                   )}
-                  Save Plan Pricing &amp; Entitlements
+                  Save All Plans &amp; Table
                 </button>
               </div>
-            </form>
+            </div>
+
+            {!displaySettings.showSection && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900">
+                The entire Pricing &amp; Plans section is currently hidden on the public homepage. Toggle &ldquo;Section Visible&rdquo; above and Save to show it.
+              </div>
+            )}
+
+            {/* LIVE SECTION HEADER TEXT PREVIEW + INLINE EDIT */}
+            <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 text-center">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                Section Header Preview (Click Text to Edit)
+              </p>
+              <div className="mx-auto flex max-w-xl flex-col items-center gap-2">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F7FEE7] px-3 py-1 text-xs font-bold text-[#15803D] ring-1 ring-[#BBF7D0]">
+                  <Crown className="h-3.5 w-3.5 shrink-0" />
+                  <input
+                    value={
+                      displaySettings.sectionBadgeText ??
+                      "Monthly Plans + Physical QR Kit"
+                    }
+                    aria-label="Plans section badge text"
+                    onChange={(e) =>
+                      setDisplaySettings({
+                        ...displaySettings,
+                        sectionBadgeText: e.target.value,
+                      })
+                    }
+                    placeholder="Section badge text..."
+                    className="w-56 bg-transparent text-center text-xs font-bold text-[#15803D] focus:bg-white focus:outline-none sm:w-64"
+                  />
+                </div>
+                <input
+                  value={
+                    displaySettings.sectionTitle ?? "Simple Monthly Plans"
+                  }
+                  aria-label="Plans section title"
+                  onChange={(e) =>
+                    setDisplaySettings({
+                      ...displaySettings,
+                      sectionTitle: e.target.value,
+                    })
+                  }
+                  placeholder="Section heading..."
+                  className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-center text-xl font-black tracking-tight text-slate-900 hover:border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none sm:text-2xl"
+                />
+                <input
+                  value={
+                    displaySettings.sectionSubtitle ??
+                    "Affordable monthly compliance plans (Physical QR Kit included). Upgrade anytime."
+                  }
+                  aria-label="Plans section subtitle"
+                  onChange={(e) =>
+                    setDisplaySettings({
+                      ...displaySettings,
+                      sectionSubtitle: e.target.value,
+                    })
+                  }
+                  placeholder="Section subtitle..."
+                  className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-center text-xs text-slate-600 hover:border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* DIRECT LIVE PRICING CARDS PREVIEW + INLINE EDIT */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                  1. Live Pricing Cards Preview (Edit Fields &amp; Show/Hide Directly)
+                </span>
+                {!displaySettings.showPricingCards && (
+                  <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-bold text-rose-700">
+                    Cards Grid Hidden Publicly
+                  </span>
+                )}
+              </div>
+
+              <div
+                className={`grid gap-5 lg:grid-cols-3 ${
+                  !displaySettings.showPricingCards ? "opacity-55" : ""
+                }`}
+              >
+                {plans.map((pl) => {
+                  const isHidden = pl.isVisible === false;
+                  const showSetup =
+                    displaySettings.showSetupCharges === true &&
+                    pl.showSetupFee === true;
+                  const showTagline = pl.showTagline !== false;
+                  const showHighlights = pl.showHighlights !== false;
+                  const isSavingThis = savingPlanTier === pl.tier;
+
+                  return (
+                    <div
+                      key={pl.tier}
+                      className={`relative flex flex-col justify-between rounded-2xl border p-5 transition ${
+                        isHidden
+                          ? "border-dashed border-rose-300 bg-rose-50/30 opacity-75"
+                          : pl.isPopular
+                            ? "border-[#143310] bg-[#F7FEE7]/60 shadow-md ring-2 ring-[#84D83B]/40"
+                            : "border-slate-200 bg-white shadow-xs"
+                      }`}
+                    >
+                      {/* Top Card Controls Bar */}
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-200/70 pb-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updatePlanLocal(pl.tier, (cur) => ({
+                              ...cur,
+                              isVisible: cur.isVisible === false,
+                            }))
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
+                            isHidden
+                              ? "bg-rose-100 text-rose-700"
+                              : "bg-emerald-100 text-emerald-800"
+                          }`}
+                        >
+                          {isHidden ? (
+                            <EyeOff className="h-3 w-3" />
+                          ) : (
+                            <Eye className="h-3 w-3" />
+                          )}
+                          {isHidden ? "Card Hidden" : "Card Visible"}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updatePlanLocal(pl.tier, (cur) => ({
+                              ...cur,
+                              isPopular: !cur.isPopular,
+                            }))
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider transition ${
+                            pl.isPopular
+                              ? "bg-[#143310] text-[#A7EC68]"
+                              : "border border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100"
+                          }`}
+                        >
+                          <Star className="h-3 w-3" />
+                          {pl.isPopular ? "Most Popular" : "Mark Popular"}
+                        </button>
+                      </div>
+
+                      <div className="space-y-3">
+                        {/* Recommended For (inline) */}
+                        <input
+                          value={pl.recommendedFor}
+                          aria-label={`${pl.name} recommended for`}
+                          onChange={(e) =>
+                            updatePlanLocal(pl.tier, (cur) => ({
+                              ...cur,
+                              recommendedFor: e.target.value,
+                            }))
+                          }
+                          placeholder="Recommended for..."
+                          className="w-full rounded-md border border-transparent bg-transparent px-1 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#15803D] hover:border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none"
+                        />
+
+                        {/* Plan Name (inline) */}
+                        <input
+                          value={pl.name}
+                          aria-label={`${pl.tier} plan name`}
+                          onChange={(e) =>
+                            updatePlanLocal(pl.tier, (cur) => ({
+                              ...cur,
+                              name: e.target.value,
+                            }))
+                          }
+                          className="w-full rounded-md border border-transparent bg-transparent px-1 py-0.5 text-xl font-black text-slate-900 hover:border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none"
+                        />
+
+                        {/* Monthly Price + Billing Cycle (inline) */}
+                        <div className="flex flex-wrap items-baseline gap-1.5 px-1">
+                          <span className="text-xl font-black text-slate-900">
+                            ₹
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            aria-label={`${pl.name} monthly price`}
+                            value={pl.priceInr}
+                            onChange={(e) =>
+                              updatePlanLocal(pl.tier, (cur) => ({
+                                ...cur,
+                                priceInr: Math.max(
+                                  0,
+                                  Number(e.target.value) || 0
+                                ),
+                              }))
+                            }
+                            className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-2xl font-black text-slate-900 focus:border-teal-600 focus:outline-none"
+                          />
+                          <span className="text-xs font-bold text-slate-400">
+                            /
+                          </span>
+                          <input
+                            value={pl.billingCycle}
+                            aria-label={`${pl.name} billing cycle`}
+                            onChange={(e) =>
+                              updatePlanLocal(pl.tier, (cur) => ({
+                                ...cur,
+                                billingCycle: e.target.value,
+                              }))
+                            }
+                            className="w-24 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-600 focus:border-teal-600 focus:outline-none"
+                          />
+                        </div>
+
+                        {/* Physical QR Kit / Optional Setup Fee Toggle */}
+                        {displaySettings.showSetupCharges === true ? (
+                          <div
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                              showSetup
+                                ? "border-[#BBF7D0] bg-[#F7FEE7] text-[#15803D]"
+                                : "border-dashed border-slate-200 bg-slate-100 text-slate-400"
+                            }`}
+                          >
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                              <span>+ ₹</span>
+                              <input
+                                type="number"
+                                min="0"
+                                aria-label={`${pl.name} setup fee`}
+                                value={pl.setupFeeInr ?? 1999}
+                                onChange={(e) =>
+                                  updatePlanLocal(pl.tier, (cur) => ({
+                                    ...cur,
+                                    setupFeeInr: Math.max(
+                                      0,
+                                      Number(e.target.value) || 0
+                                    ),
+                                  }))
+                                }
+                                className="w-16 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-slate-900"
+                              />
+                              <input
+                                value={
+                                  pl.setupFeeLabel ??
+                                  "one-time setup • Physical QR Kit included"
+                                }
+                                aria-label={`${pl.name} setup & QR kit label`}
+                                onChange={(e) =>
+                                  updatePlanLocal(pl.tier, (cur) => ({
+                                    ...cur,
+                                    setupFeeLabel: e.target.value,
+                                  }))
+                                }
+                                placeholder="one-time setup • Physical QR Kit"
+                                className="min-w-[140px] flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[11px] font-bold text-[#15803D] hover:border-slate-300 focus:border-teal-600 focus:bg-white focus:outline-none"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              title={
+                                showSetup
+                                  ? "Hide setup badge on card"
+                                  : "Show setup badge on card"
+                              }
+                              onClick={() =>
+                                updatePlanLocal(pl.tier, (cur) => ({
+                                  ...cur,
+                                  showSetupFee: !(cur.showSetupFee === true),
+                                }))
+                              }
+                              className="shrink-0 rounded p-0.5 hover:bg-white"
+                            >
+                              {showSetup ? (
+                                <Eye className="h-3.5 w-3.5" />
+                              ) : (
+                                <EyeOff className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        ) : (
+                          <div
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                              pl.showKitBadge !== false
+                                ? "border-[#BBF7D0] bg-[#F7FEE7] text-[#15803D]"
+                                : "border-dashed border-slate-200 bg-slate-100 text-slate-400"
+                            }`}
+                          >
+                            <input
+                              value={
+                                pl.kitBadgeText ?? "Physical QR Kit included"
+                              }
+                              aria-label={`${pl.name} badge text`}
+                              onChange={(e) =>
+                                updatePlanLocal(pl.tier, (cur) => ({
+                                  ...cur,
+                                  kitBadgeText: e.target.value,
+                                }))
+                              }
+                              placeholder="Badge text (e.g. Physical QR Kit included)"
+                              className={`min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-[11px] font-bold hover:border-slate-300 focus:border-teal-600 focus:bg-white focus:outline-none ${
+                                pl.showKitBadge !== false
+                                  ? "text-[#15803D]"
+                                  : "text-slate-400 line-through"
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              title={
+                                pl.showKitBadge !== false
+                                  ? "Hide badge on card"
+                                  : "Show badge on card"
+                              }
+                              onClick={() =>
+                                updatePlanLocal(pl.tier, (cur) => ({
+                                  ...cur,
+                                  showKitBadge: cur.showKitBadge === false,
+                                }))
+                              }
+                              className="shrink-0 rounded p-0.5 hover:bg-white"
+                            >
+                              {pl.showKitBadge !== false ? (
+                                <Eye className="h-3.5 w-3.5" />
+                              ) : (
+                                <EyeOff className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Tagline + Show/Hide Toggle */}
+                        <div className="flex items-start gap-1.5">
+                          <input
+                            value={pl.tagline}
+                            aria-label={`${pl.name} tagline`}
+                            onChange={(e) =>
+                              updatePlanLocal(pl.tier, (cur) => ({
+                                ...cur,
+                                tagline: e.target.value,
+                              }))
+                            }
+                            placeholder="Plan tagline..."
+                            className={`flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-teal-600 focus:outline-none ${
+                              showTagline
+                                ? "text-slate-700"
+                                : "text-slate-400 line-through opacity-60"
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            title={
+                              showTagline ? "Hide tagline" : "Show tagline"
+                            }
+                            onClick={() =>
+                              updatePlanLocal(pl.tier, (cur) => ({
+                                ...cur,
+                                showTagline: cur.showTagline === false,
+                              }))
+                            }
+                            className={`mt-1 rounded-md border p-1 ${
+                              showTagline
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : "border-slate-200 bg-slate-100 text-slate-400"
+                            }`}
+                          >
+                            {showTagline ? (
+                              <Eye className="h-3.5 w-3.5" />
+                            ) : (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
+
+                        {/* Highlights + Show/Hide Toggle */}
+                        <div className="border-t border-slate-200/80 pt-3">
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                              Card Bullet Points
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updatePlanLocal(pl.tier, (cur) => ({
+                                    ...cur,
+                                    highlights: [
+                                      ...cur.highlights,
+                                      "New feature point",
+                                    ],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-0.5 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50"
+                              >
+                                <Plus className="h-3 w-3" /> Add
+                              </button>
+                              <button
+                                type="button"
+                                title={
+                                  showHighlights
+                                    ? "Hide bullet list on card"
+                                    : "Show bullet list on card"
+                                }
+                                onClick={() =>
+                                  updatePlanLocal(pl.tier, (cur) => ({
+                                    ...cur,
+                                    showHighlights:
+                                      cur.showHighlights === false,
+                                  }))
+                                }
+                                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                  showHighlights
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-slate-100 text-slate-400"
+                                }`}
+                              >
+                                {showHighlights ? (
+                                  <Eye className="h-3 w-3" />
+                                ) : (
+                                  <EyeOff className="h-3 w-3" />
+                                )}
+                                {showHighlights ? "Shown" : "Hidden"}
+                              </button>
+                            </div>
+                          </div>
+
+                          <ul
+                            className={`space-y-1.5 text-xs ${
+                              !showHighlights ? "opacity-45" : ""
+                            }`}
+                          >
+                            {pl.highlights.map((item, hIdx) => (
+                              <li
+                                key={hIdx}
+                                className="flex items-center gap-1.5"
+                              >
+                                <Check className="h-3.5 w-3.5 shrink-0 text-[#15803D]" />
+                                <input
+                                  value={item}
+                                  onChange={(e) =>
+                                    updatePlanLocal(pl.tier, (cur) => {
+                                      const next = [...cur.highlights];
+                                      next[hIdx] = e.target.value;
+                                      return { ...cur, highlights: next };
+                                    })
+                                  }
+                                  className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1.5 py-0.5 text-[11px] text-slate-700 hover:border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updatePlanLocal(pl.tier, (cur) => ({
+                                      ...cur,
+                                      highlights: cur.highlights.filter(
+                                        (_, i) => i !== hIdx
+                                      ),
+                                    }))
+                                  }
+                                  aria-label="Remove bullet"
+                                  className="rounded p-0.5 text-slate-400 hover:text-rose-600"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      {/* Editable Public Card Button Text + Save Button */}
+                      <div className="mt-5 space-y-2">
+                        <div
+                          className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold ${
+                            pl.isPopular
+                              ? "bg-[#143310] text-white"
+                              : "bg-slate-900 text-white"
+                          }`}
+                        >
+                          <input
+                            value={pl.ctaLabel ?? `Choose ${pl.name}`}
+                            aria-label={`${pl.name} button text`}
+                            onChange={(e) =>
+                              updatePlanLocal(pl.tier, (cur) => ({
+                                ...cur,
+                                ctaLabel: e.target.value,
+                              }))
+                            }
+                            placeholder={`Choose ${pl.name}`}
+                            className="min-w-0 flex-1 rounded border border-white/20 bg-white/10 px-2 py-0.5 text-center text-xs font-bold text-white placeholder:text-white/60 focus:border-white focus:outline-none"
+                          />
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isSavingThis}
+                          onClick={() => void handleSaveSinglePlan(pl)}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-teal-700 bg-teal-50 px-4 py-1.5 text-[11px] font-bold text-teal-800 transition hover:bg-teal-100 disabled:opacity-60"
+                        >
+                          {isSavingThis ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Save className="h-3.5 w-3.5" />
+                          )}
+                          Save {pl.name} Card
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* DIRECT LIVE COMPARISON TABLE PREVIEW + INLINE MATRIX EDITOR */}
+            <div className="space-y-3 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                    2. Live Comparison Table Preview (Click Checkmarks / Edit Rows Directly)
+                  </span>
+                  <p className="text-[11px] text-slate-500">
+                    Click the eye icon on any row to show/hide it, edit labels inline, or click any ✓ / — cell to toggle plan features.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { key: "showCoreRows" as const, label: "Core Group" },
+                    { key: "showProRows" as const, label: "Pro Group" },
+                    {
+                      key: "showFeatureDescriptions" as const,
+                      label: "Descriptions",
+                    },
+                    {
+                      key: "showTableFooterCta" as const,
+                      label: "Footer Select Row",
+                    },
+                  ].map((toggle) => (
+                    <button
+                      key={toggle.key}
+                      type="button"
+                      onClick={() =>
+                        setDisplaySettings({
+                          ...displaySettings,
+                          [toggle.key]: !displaySettings[toggle.key],
+                        })
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                        displaySettings[toggle.key]
+                          ? "border-teal-600 bg-teal-50 text-teal-800"
+                          : "border-slate-200 bg-slate-100 text-slate-400"
+                      }`}
+                    >
+                      {displaySettings[toggle.key] ? (
+                        <Eye className="h-3 w-3" />
+                      ) : (
+                        <EyeOff className="h-3 w-3" />
+                      )}
+                      {toggle.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                className={`overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs transition ${
+                  !displaySettings.showComparisonTable ? "opacity-55" : ""
+                }`}
+              >
+                <table
+                  onMouseLeave={() => setHoveredTableCol(null)}
+                  className="w-full min-w-[660px] border-separate border-spacing-0 text-left text-xs"
+                >
+                  <thead>
+                    <tr className="bg-[#F8FAFC] text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <th className="sticky left-0 z-20 w-[230px] min-w-[230px] border-b border-r border-slate-200 bg-[#F8FAFC] px-3 py-3 text-slate-700 shadow-[4px_0_12px_-4px_rgba(15,23,42,0.08)] sm:min-w-[270px]">
+                        <input
+                          value={
+                            displaySettings.tableFeatureHeading ??
+                            "Feature Comparison"
+                          }
+                          aria-label="Comparison table feature heading"
+                          onChange={(e) =>
+                            setDisplaySettings({
+                              ...displaySettings,
+                              tableFeatureHeading: e.target.value,
+                            })
+                          }
+                          placeholder="Feature Comparison"
+                          className="w-full rounded border border-transparent bg-transparent px-1.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-700 hover:border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none"
+                        />
+                      </th>
+                      {plans.map((pl) => {
+                        const isColActive = hoveredTableCol === pl.tier;
+                        return (
+                          <th
+                            key={pl.tier}
+                            onMouseEnter={() => setHoveredTableCol(pl.tier)}
+                            className={`min-w-[165px] border-b border-l border-slate-200/80 px-2.5 py-2.5 text-center transition-colors ${
+                              pl.isVisible === false
+                                ? "bg-rose-50/70 text-rose-700"
+                                : isColActive
+                                  ? "bg-[#ECFCCB] text-slate-900"
+                                  : pl.isPopular
+                                    ? "bg-[#F7FEE7] text-slate-900"
+                                    : "bg-[#F8FAFC]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-center gap-1">
+                              <input
+                                value={pl.name}
+                                aria-label={`Table header ${pl.tier} name`}
+                                onChange={(e) =>
+                                  updatePlanLocal(pl.tier, (cur) => ({
+                                    ...cur,
+                                    name: e.target.value,
+                                  }))
+                                }
+                                className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-center text-[11px] font-extrabold uppercase tracking-wider text-slate-900 hover:border-slate-300 focus:border-teal-600 focus:bg-white focus:outline-none"
+                              />
+                              {pl.isVisible === false && (
+                                <span className="shrink-0 rounded bg-rose-200 px-1 py-0.2 text-[9px] text-rose-800">
+                                  Hidden
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="mt-1 flex items-center justify-center gap-0.5 font-mono text-[11px] font-extrabold text-[#15803D]">
+                              <span>₹</span>
+                              <input
+                                type="number"
+                                min="0"
+                                aria-label={`Table ${pl.name} monthly price`}
+                                value={pl.priceInr}
+                                onChange={(e) =>
+                                  updatePlanLocal(pl.tier, (cur) => ({
+                                    ...cur,
+                                    priceInr: Math.max(
+                                      0,
+                                      Number(e.target.value) || 0
+                                    ),
+                                  }))
+                                }
+                                className="w-12 rounded border border-slate-200 bg-white px-1 py-0.5 text-center font-mono text-[11px] font-extrabold text-[#15803D] focus:border-teal-600 focus:outline-none"
+                              />
+                              <span>/</span>
+                              <input
+                                value={pl.billingCycle}
+                                aria-label={`Table ${pl.name} billing cycle`}
+                                onChange={(e) =>
+                                  updatePlanLocal(pl.tier, (cur) => ({
+                                    ...cur,
+                                    billingCycle: e.target.value,
+                                  }))
+                                }
+                                className="w-16 rounded border border-slate-200 bg-white px-1 py-0.5 text-center text-[10px] font-semibold normal-case text-slate-700 focus:border-teal-600 focus:outline-none"
+                              />
+                            </div>
+
+                            {displaySettings.showSetupCharges === true &&
+                              pl.showSetupFee === true && (
+                                <div className="mt-1 flex items-center justify-center gap-0.5 text-[10px] font-semibold normal-case text-slate-600">
+                                <span>+ ₹</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  aria-label={`Table ${pl.name} setup fee`}
+                                  value={pl.setupFeeInr ?? 1999}
+                                  onChange={(e) =>
+                                    updatePlanLocal(pl.tier, (cur) => ({
+                                      ...cur,
+                                      setupFeeInr: Math.max(
+                                        0,
+                                        Number(e.target.value) || 0
+                                      ),
+                                    }))
+                                  }
+                                  className="w-12 rounded border border-slate-200 bg-white px-1 py-0.5 text-center font-mono text-[10px] font-bold text-slate-800 focus:border-teal-600 focus:outline-none"
+                                />
+                                <input
+                                  value={pl.tableSetupLabel ?? "setup"}
+                                  aria-label={`Table ${pl.name} setup label`}
+                                  onChange={(e) =>
+                                    updatePlanLocal(pl.tier, (cur) => ({
+                                      ...cur,
+                                      tableSetupLabel: e.target.value,
+                                    }))
+                                  }
+                                  className="w-12 rounded border border-slate-200 bg-white px-1 py-0.5 text-center text-[10px] font-semibold text-slate-600 focus:border-teal-600 focus:outline-none"
+                                />
+                              </div>
+                            )}
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {/* CORE COMPLIANCE ROWS */}
+                    <tr className="bg-slate-100/80">
+                      <td
+                        colSpan={plans.length + 1}
+                        className="border-b border-slate-200/70 px-3.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500"
+                      >
+                        <span className="sticky left-3.5 inline-block">
+                          Core Compliance (Included in Every Plan){" "}
+                          {!displaySettings.showCoreRows && "— Hidden Publicly"}
+                        </span>
+                      </td>
+                    </tr>
+                    {displaySettings.coreFeatures.map((row, idx) => (
+                      <tr
+                        key={row.id}
+                        className={`group transition-colors hover:bg-[#ECFCCB] ${
+                          row.visible === false || !displaySettings.showCoreRows
+                            ? "opacity-45"
+                            : ""
+                        } ${idx % 2 === 1 ? "bg-[#F3FAE9]/80" : "bg-white"}`}
+                      >
+                        <td
+                          className={`sticky left-0 z-10 w-[230px] min-w-[230px] border-b border-r border-slate-200/80 px-3 py-2 shadow-[4px_0_12px_-4px_rgba(15,23,42,0.06)] transition-colors group-hover:bg-[#ECFCCB] sm:min-w-[270px] ${
+                            idx % 2 === 1 ? "bg-[#F3FAE9]" : "bg-white"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              title={
+                                row.visible !== false
+                                  ? "Hide row"
+                                  : "Show row"
+                              }
+                              onClick={() => {
+                                const next = [...displaySettings.coreFeatures];
+                                next[idx] = {
+                                  ...row,
+                                  visible: row.visible === false,
+                                };
+                                setDisplaySettings({
+                                  ...displaySettings,
+                                  coreFeatures: next,
+                                });
+                              }}
+                              className={`rounded p-1 ${
+                                row.visible !== false
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-slate-100 text-slate-400"
+                              }`}
+                            >
+                              {row.visible !== false ? (
+                                <Eye className="h-3.5 w-3.5" />
+                              ) : (
+                                <EyeOff className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            <input
+                              value={row.label}
+                              aria-label={`Core feature ${row.label}`}
+                              onChange={(e) => {
+                                const next = [...displaySettings.coreFeatures];
+                                next[idx] = { ...row, label: e.target.value };
+                                setDisplaySettings({
+                                  ...displaySettings,
+                                  coreFeatures: next,
+                                });
+                              }}
+                              className={`min-w-[200px] flex-1 rounded border border-transparent bg-transparent px-1.5 py-1 text-xs font-semibold text-slate-800 hover:border-slate-200 focus:border-teal-600 focus:bg-white focus:outline-none ${
+                                row.visible === false ? "line-through" : ""
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDisplaySettings({
+                                  ...displaySettings,
+                                  coreFeatures:
+                                    displaySettings.coreFeatures.filter(
+                                      (r) => r.id !== row.id
+                                    ),
+                                })
+                              }
+                              aria-label={`Delete ${row.label}`}
+                              className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                        {plans.map((pl) => {
+                          const isColActive = hoveredTableCol === pl.tier;
+                          return (
+                            <td
+                              key={pl.tier}
+                              onMouseEnter={() => setHoveredTableCol(pl.tier)}
+                              className={`border-b border-l border-slate-100 px-3 py-2 text-center ${
+                                isColActive
+                                  ? "bg-[#D9F99D]/45"
+                                  : pl.isPopular
+                                    ? "bg-[#F7FEE7]/45"
+                                    : ""
+                              }`}
+                            >
+                              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                                <Check className="h-3.5 w-3.5 stroke-[2.75]" />
+                              </span>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+
+                    {/* Add New Core Row Inline */}
+                    <tr className="bg-slate-50/70">
+                      <td
+                        colSpan={plans.length + 1}
+                        className="border-b border-slate-200 px-3 py-2"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            placeholder="Add new core row inside comparison table..."
+                            value={newCoreRowLabel}
+                            onChange={(e) => setNewCoreRowLabel(e.target.value)}
+                            className="min-w-[220px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const clean = newCoreRowLabel.trim();
+                              if (!clean) return;
+                              setDisplaySettings({
+                                ...displaySettings,
+                                coreFeatures: [
+                                  ...displaySettings.coreFeatures,
+                                  {
+                                    id: `core_${Date.now()}`,
+                                    label: clean,
+                                    visible: true,
+                                  },
+                                ],
+                              });
+                              setNewCoreRowLabel("");
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Plus className="h-3.5 w-3.5" /> Add Core Row
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+
+                    {/* PRO & HOSPITAL FEATURE ROWS */}
+                    <tr className="bg-slate-100/80">
+                      <td
+                        colSpan={plans.length + 1}
+                        className="border-b border-slate-200/70 px-3.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500"
+                      >
+                        <span className="sticky left-3.5 inline-block">
+                          Pro &amp; Hospital Features (Click Any Cell to Toggle Plan Entitlement){" "}
+                          {!displaySettings.showProRows && "— Hidden Publicly"}
+                        </span>
+                      </td>
+                    </tr>
+                    {PLAN_FEATURE_META.map((feat, idx) => {
+                      const rowHidden =
+                        displaySettings.hiddenProFeatureKeys.includes(feat.key);
+                      return (
+                        <tr
+                          key={feat.key}
+                          className={`group transition-colors hover:bg-[#ECFCCB] ${
+                            rowHidden || !displaySettings.showProRows
+                              ? "opacity-45"
+                              : ""
+                          } ${idx % 2 === 1 ? "bg-[#F3FAE9]/80" : "bg-white"}`}
+                        >
+                          <td
+                            className={`sticky left-0 z-10 w-[230px] min-w-[230px] border-b border-r border-slate-200/80 px-3 py-2.5 shadow-[4px_0_12px_-4px_rgba(15,23,42,0.06)] transition-colors group-hover:bg-[#ECFCCB] sm:min-w-[270px] ${
+                              idx % 2 === 1 ? "bg-[#F3FAE9]" : "bg-white"
+                            }`}
+                          >
+                            <div className="flex items-start gap-2">
+                              <button
+                                type="button"
+                                title={
+                                  rowHidden
+                                    ? "Show row in table"
+                                    : "Hide row from table"
+                                }
+                                onClick={() => {
+                                  const nextHidden = rowHidden
+                                    ? displaySettings.hiddenProFeatureKeys.filter(
+                                        (k) => k !== feat.key
+                                      )
+                                    : [
+                                        ...displaySettings.hiddenProFeatureKeys,
+                                        feat.key,
+                                      ];
+                                  setDisplaySettings({
+                                    ...displaySettings,
+                                    hiddenProFeatureKeys: nextHidden,
+                                  });
+                                }}
+                                className={`mt-0.5 rounded p-1 ${
+                                  !rowHidden
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-slate-100 text-slate-400"
+                                }`}
+                              >
+                                {!rowHidden ? (
+                                  <Eye className="h-3.5 w-3.5" />
+                                ) : (
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <div>
+                                <div
+                                  className={`font-bold text-slate-900 ${
+                                    rowHidden ? "line-through" : ""
+                                  }`}
+                                >
+                                  {feat.label}
+                                </div>
+                                {displaySettings.showFeatureDescriptions && (
+                                  <div className="text-[11px] text-slate-500">
+                                    {feat.description}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+
+                          {plans.map((pl) => {
+                            const isColActive = hoveredTableCol === pl.tier;
+                            const included = Boolean(pl.features[feat.key]);
+                            return (
+                              <td
+                                key={pl.tier}
+                                onMouseEnter={() => setHoveredTableCol(pl.tier)}
+                                className={`border-b border-l border-slate-100 px-3 py-2.5 text-center ${
+                                  isColActive
+                                    ? "bg-[#D9F99D]/45"
+                                    : pl.isPopular
+                                      ? "bg-[#F7FEE7]/45"
+                                      : ""
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  title={`Toggle "${feat.label}" for ${pl.name}`}
+                                  onClick={() =>
+                                    updatePlanLocal(pl.tier, (cur) => ({
+                                      ...cur,
+                                      features: {
+                                        ...cur.features,
+                                        [feat.key]: !cur.features[feat.key],
+                                      },
+                                    }))
+                                  }
+                                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-all duration-200 hover:scale-110 ${
+                                    included
+                                      ? "bg-emerald-100 text-emerald-700 hover:bg-[#143310] hover:text-[#A7EC68]"
+                                      : "bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                                  }`}
+                                >
+                                  {included ? (
+                                    <Check className="h-3.5 w-3.5 stroke-[2.75]" />
+                                  ) : (
+                                    <Minus className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+
+                  {displaySettings.showTableFooterCta && (
+                    <tfoot>
+                      <tr className="bg-[#F8FAFC]">
+                        <td className="sticky left-0 z-10 w-[230px] min-w-[230px] border-r border-slate-200 bg-[#F8FAFC] px-3.5 py-3 text-[11px] font-bold text-slate-600 shadow-[4px_0_12px_-4px_rgba(15,23,42,0.06)] sm:min-w-[270px]">
+                          Public Select CTA Preview:
+                        </td>
+                        {plans.map((pl) => (
+                          <td
+                            key={pl.tier}
+                            className="border-l border-slate-200/80 px-3 py-3 text-center"
+                          >
+                            <span
+                              className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold ${
+                                pl.isPopular
+                                  ? "bg-[#143310] text-white"
+                                  : "border border-slate-300 bg-white text-slate-800"
+                              }`}
+                            >
+                              <input
+                                value={
+                                  pl.tableCtaLabel ??
+                                  `Select ${pl.name.split(" ")[0]}`
+                                }
+                                aria-label={`${pl.name} table button text`}
+                                onChange={(e) =>
+                                  updatePlanLocal(pl.tier, (cur) => ({
+                                    ...cur,
+                                    tableCtaLabel: e.target.value,
+                                  }))
+                                }
+                                className={`w-28 rounded border border-transparent bg-transparent px-1 py-0.5 text-center text-[11px] font-bold focus:outline-none ${
+                                  pl.isPopular
+                                    ? "text-white focus:border-white/50 focus:bg-white/10"
+                                    : "text-slate-800 focus:border-teal-600 focus:bg-white"
+                                }`}
+                              />
+                              <ArrowRight className="h-3 w-3 shrink-0" />
+                            </span>
+                          </td>
+                        ))}
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  disabled={savingDisplaySettings || savingPlanTier !== null}
+                  onClick={() => void handleSaveAllPlansAndTable()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-teal-800 disabled:opacity-60"
+                >
+                  {savingDisplaySettings ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  Save All Pricing Cards &amp; Comparison Table
+                </button>
+              </div>
+            </div>
           </div>
         )}
           </div>
-        </div>
-      </main>
+        </main>
+      </div>
 
       {/* PER-PHARMACY SUBSCRIPTION PLAN MODAL (SUPER-ADMIN ONLY) */}
       {planEditRow && (
@@ -1825,7 +3273,7 @@ export function SuperAdminConsole({
                 >
                   {plans.map((pl) => (
                     <option key={pl.tier} value={pl.tier}>
-                      {pl.name} — {formatInr(pl.priceInr)} {pl.billingCycle}
+                      {pl.name} — {displaySettings.showSetupCharges === true && pl.showSetupFee === true ? `${formatInr(pl.setupFeeInr ?? 1999)} setup + ` : ""}{formatInr(pl.priceInr)} {pl.billingCycle}
                     </option>
                   ))}
                 </select>
