@@ -46,7 +46,8 @@ const PlanConfigSchema = new Schema(
     tableSetupLabel: { type: String, default: "setup", trim: true },
     isPopular: { type: Boolean, default: false },
     isVisible: { type: Boolean, default: true },
-    showSetupFee: { type: Boolean, default: false },
+    showSetupFee: { type: Boolean, default: true },
+    migratedSetupFeeV1: { type: Boolean, default: false },
     showHighlights: { type: Boolean, default: true },
     showTagline: { type: Boolean, default: true },
     highlights: { type: [String], default: [] },
@@ -96,7 +97,7 @@ export function serializePlan(doc: PlanConfigDocument): PlanDTO {
       doc.tableSetupLabel || fallbackDef.tableSetupLabel || "setup",
     isPopular: Boolean(doc.isPopular),
     isVisible: doc.isVisible !== false,
-    showSetupFee: doc.showSetupFee === true,
+    showSetupFee: doc.showSetupFee !== false,
     showHighlights: doc.showHighlights !== false,
     showTagline: doc.showTagline !== false,
     highlights: Array.isArray(doc.highlights) ? doc.highlights : [],
@@ -131,7 +132,7 @@ export async function ensureDefaultPlans(): Promise<PlanDTO[]> {
       if (!current) {
         await PlanConfig.updateOne(
           { tier: def.tier },
-          { $setOnInsert: def },
+          { $setOnInsert: { ...def, migratedSetupFeeV1: true } },
           { upsert: true }
         );
       } else if (
@@ -148,8 +149,15 @@ export async function ensureDefaultPlans(): Promise<PlanDTO[]> {
               billingCycle: def.billingCycle,
               tagline: def.tagline,
               highlights: def.highlights,
+              showSetupFee: true,
+              migratedSetupFeeV1: true,
             },
           }
+        );
+      } else if (!current.migratedSetupFeeV1) {
+        await PlanConfig.updateOne(
+          { tier: def.tier },
+          { $set: { showSetupFee: true, migratedSetupFeeV1: true } }
         );
       }
     }

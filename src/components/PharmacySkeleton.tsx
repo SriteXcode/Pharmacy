@@ -1,8 +1,29 @@
-import { Plus, ShieldCheck } from "lucide-react";
+import { Loader2, Plus, ShieldCheck } from "lucide-react";
 
 export function PharmacyPublicLoadingSkeleton() {
   return (
-    <div className="min-h-screen bg-white text-slate-900">
+    <div className="relative min-h-screen bg-white text-slate-900">
+      {/* Visible Active Loader Badge so Demo / Store Transitions Never Look Blank */}
+      <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-white/45 px-4 backdrop-blur-[2px]">
+        <div className="flex w-full max-w-xs flex-col items-center rounded-2xl border border-emerald-200 bg-white/95 p-5 text-center shadow-2xl shadow-emerald-950/10">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#9AE655] text-[#0E280A] shadow-sm">
+            <div className="flex h-6 w-6 items-center justify-center rounded-md border-2 border-[#0E280A]">
+              <Plus className="h-4 w-4 stroke-[3]" />
+            </div>
+          </div>
+          <p className="mt-3 text-sm font-black tracking-tight text-slate-900">
+            Loading Verified Store Demo...
+          </p>
+          <p className="mt-1 text-[11px] font-medium text-slate-500">
+            Fetching live medicines, licences &amp; QR portal
+          </p>
+          <div className="mt-3.5 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-[#F7FEE7] px-3.5 py-1.5 text-xs font-bold text-[#143310]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#15803D]" />
+            Opening Store Portal...
+          </div>
+        </div>
+      </div>
+
       {/* Header Skeleton */}
       <header className="border-b border-slate-100 bg-white">
         <div className="mx-auto flex max-w-[1220px] flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
@@ -78,7 +99,15 @@ export function PharmacyPublicLoadingSkeleton() {
 
 export function PharmacyDashboardLoadingSkeleton() {
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
+    <div className="relative min-h-screen bg-slate-50 p-6">
+      <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-slate-50/45 px-4 backdrop-blur-[2px]">
+        <div className="flex w-full max-w-xs flex-col items-center rounded-2xl border border-emerald-200 bg-white/95 p-5 text-center shadow-xl">
+          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-[#F7FEE7] px-3.5 py-1.5 text-xs font-bold text-[#143310]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#15803D]" />
+            Loading Store Dashboard...
+          </div>
+        </div>
+      </div>
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-5">
           <div className="space-y-2">

@@ -365,13 +365,16 @@ export function PublicPharmacySite({
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const fadeTimer = setTimeout(() => setSplashFading(true), 350);
-    const hideTimer = setTimeout(() => setShowSplash(false), 650);
+    const fadeTimer = setTimeout(() => setSplashFading(true), 260);
+    const hideTimer = setTimeout(() => {
+      setShowSplash(false);
+      window.dispatchEvent(new Event("app:layout-settled"));
+    }, 520);
     return () => {
       clearTimeout(fadeTimer);
       clearTimeout(hideTimer);
     };
-  }, []);
+  }, [pharmacy._id]);
 
   const updateTeamSliderBounds = useCallback(() => {
     const el = teamSliderRef.current;

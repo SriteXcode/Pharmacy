@@ -22,7 +22,7 @@ export async function getCachedPlans(): Promise<PlanDTO[]> {
   cacheLife("minutes");
   cacheTag("plans");
 
-  const redisKey = "cache:plans:v6";
+  const redisKey = "cache:plans:v7";
   const cached = await redisGet<PlanDTO[]>(redisKey);
   if (cached && cached.length > 0) return cached;
 
@@ -40,7 +40,7 @@ export async function getCachedPricingDisplaySettings(): Promise<PricingDisplayS
   cacheLife("minutes");
   cacheTag("plans");
 
-  const redisKey = "cache:pricing-display:v3";
+  const redisKey = "cache:pricing-display:v4";
   const cached = await redisGet<PricingDisplaySettingsDTO>(redisKey);
   if (cached) return cached;
 
@@ -188,9 +188,11 @@ export async function invalidatePlansCache(): Promise<void> {
     "cache:plans:v4",
     "cache:plans:v5",
     "cache:plans:v6",
+    "cache:plans:v7",
     "cache:pricing-display:v1",
     "cache:pricing-display:v2",
-    "cache:pricing-display:v3"
+    "cache:pricing-display:v3",
+    "cache:pricing-display:v4"
   );
 }
 

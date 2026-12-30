@@ -111,6 +111,7 @@ async function PreviewPharmacyContent({
 
   return (
     <PublicPharmacySite
+      key={pharmacy._id}
       pharmacy={pharmacy}
       initialMedicines={medicines}
       initialTotalMedicines={totalMedicines}

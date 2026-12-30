@@ -65,6 +65,7 @@ async function TenantPublicContent({
 
   return (
     <PublicPharmacySite
+      key={pharmacy._id}
       pharmacy={pharmacy}
       initialMedicines={medicines}
       initialTotalMedicines={totalMedicines}

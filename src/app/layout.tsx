@@ -7,6 +7,7 @@ import {
 import "./globals.css";
 import { ToastProvider } from "@/components/ToastProvider";
 import { SessionRefresher } from "@/components/SessionRefresher";
+import { RouteTransitionLoader } from "@/components/RouteTransitionLoader";
 
 const jakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -57,6 +58,7 @@ export default function RootLayout({
       >
         <ToastProvider>
           <SessionRefresher />
+          <RouteTransitionLoader />
           {children}
         </ToastProvider>
       </body>

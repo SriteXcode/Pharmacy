@@ -253,7 +253,7 @@ export function PlatformLandingPage({
         duration: 0.65,
         stagger: 0.08,
         ease: "power3.out",
-        clearProps: "transform",
+        clearProps: "opacity,transform",
       });
       gsap.from(".gsap-hero-visual", {
         scale: 0.96,
@@ -262,7 +262,7 @@ export function PlatformLandingPage({
         duration: 0.75,
         delay: 0.12,
         ease: "power3.out",
-        clearProps: "transform",
+        clearProps: "opacity,transform",
       });
     }, heroRef);
     return () => ctx.revert();

@@ -2234,7 +2234,7 @@ export function SuperAdminConsole({
                 <input
                   value={
                     displaySettings.sectionSubtitle ??
-                    "Affordable monthly compliance plans (Physical QR Kit included). Upgrade anytime."
+                    "One-time onboarding setup (includes Physical QR Kit) + affordable monthly billing. Upgrade anytime."
                   }
                   aria-label="Plans section subtitle"
                   onChange={(e) =>

@@ -26,7 +26,8 @@ const PricingDisplayConfigSchema = new Schema(
     showProRows: { type: Boolean, default: true },
     showFeatureDescriptions: { type: Boolean, default: true },
     showTableFooterCta: { type: Boolean, default: true },
-    showSetupCharges: { type: Boolean, default: false },
+    showSetupCharges: { type: Boolean, default: true },
+    migratedSetupVisibleV1: { type: Boolean, default: false },
     sectionBadgeText: {
       type: String,
       default: "Monthly Plans + Physical QR Kit",
@@ -40,7 +41,7 @@ const PricingDisplayConfigSchema = new Schema(
     sectionSubtitle: {
       type: String,
       default:
-        "Affordable monthly compliance plans (Physical QR Kit included). Upgrade anytime.",
+        "One-time onboarding setup (includes Physical QR Kit) + affordable monthly billing. Upgrade anytime.",
       trim: true,
     },
     tableFeatureHeading: {
@@ -88,7 +89,7 @@ export function serializePricingDisplaySettings(
     showProRows: doc.showProRows !== false,
     showFeatureDescriptions: doc.showFeatureDescriptions !== false,
     showTableFooterCta: doc.showTableFooterCta !== false,
-    showSetupCharges: doc.showSetupCharges === true,
+    showSetupCharges: doc.showSetupCharges !== false,
     sectionBadgeText:
       doc.sectionBadgeText ||
       DEFAULT_PRICING_DISPLAY_SETTINGS.sectionBadgeText,
@@ -120,9 +121,24 @@ export async function ensurePricingDisplaySettings(): Promise<PricingDisplaySett
           $setOnInsert: {
             configKey: "default",
             ...DEFAULT_PRICING_DISPLAY_SETTINGS,
+            migratedSetupVisibleV1: true,
           },
         },
         { upsert: true }
+      );
+      doc = await PricingDisplayConfig.findOne({
+        configKey: "default",
+      }).lean<PricingDisplayConfigDocument>();
+    } else if (!doc.migratedSetupVisibleV1) {
+      await PricingDisplayConfig.updateOne(
+        { configKey: "default" },
+        {
+          $set: {
+            showSetupCharges: true,
+            sectionSubtitle: DEFAULT_PRICING_DISPLAY_SETTINGS.sectionSubtitle,
+            migratedSetupVisibleV1: true,
+          },
+        }
       );
       doc = await PricingDisplayConfig.findOne({
         configKey: "default",

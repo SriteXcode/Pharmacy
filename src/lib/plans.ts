@@ -110,11 +110,11 @@ export const DEFAULT_PRICING_DISPLAY_SETTINGS: PricingDisplaySettingsDTO = {
   showProRows: true,
   showFeatureDescriptions: true,
   showTableFooterCta: true,
-  showSetupCharges: false,
+  showSetupCharges: true,
   sectionBadgeText: "Monthly Plans + Physical QR Kit",
   sectionTitle: "Simple Monthly Plans",
   sectionSubtitle:
-    "Affordable monthly compliance plans (Physical QR Kit included). Upgrade anytime.",
+    "One-time onboarding setup (includes Physical QR Kit) + affordable monthly billing. Upgrade anytime.",
   tableFeatureHeading: "Feature Comparison",
   coreFeatures: DEFAULT_CORE_COMPARISON_ROWS,
   hiddenProFeatureKeys: [],
@@ -199,7 +199,7 @@ export const DEFAULT_PLANS: PlanDTO[] = [
     tableSetupLabel: "setup",
     isPopular: false,
     isVisible: true,
-    showSetupFee: false,
+    showSetupFee: true,
     showHighlights: true,
     showTagline: true,
     highlights: [
@@ -238,7 +238,7 @@ export const DEFAULT_PLANS: PlanDTO[] = [
     tableSetupLabel: "setup",
     isPopular: true,
     isVisible: true,
-    showSetupFee: false,
+    showSetupFee: true,
     showHighlights: true,
     showTagline: true,
     highlights: [
@@ -277,7 +277,7 @@ export const DEFAULT_PLANS: PlanDTO[] = [
     tableSetupLabel: "setup",
     isPopular: false,
     isVisible: true,
-    showSetupFee: false,
+    showSetupFee: true,
     showHighlights: true,
     showTagline: true,
     highlights: [
